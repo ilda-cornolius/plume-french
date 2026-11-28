@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { z } from "zod";
+import { guardAnkiAddNotes, requireJsonContentType } from "@/lib/api-guard";
 import { ankiDownloadCollection, ankiUploadCollection } from "@/lib/ankiweb";
 import { addCardsToCollection, type LearnableCard } from "@/lib/anki-mutate";
 import {
@@ -23,6 +24,12 @@ const bodySchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const badType = requireJsonContentType(req);
+  if (badType) return badType;
+
+  const rate = guardAnkiAddNotes(req);
+  if (!rate.ok) return rate.response;
+
   const jar = await cookies();
   const token = jar.get(COOKIE_NAME)?.value;
   const session = token

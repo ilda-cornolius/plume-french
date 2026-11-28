@@ -1,11 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveOwner, OWNER_COOKIE, type OwnerResolution } from "@/lib/owner";
-
-export async function withOwner(
-  request: Request
-): Promise<OwnerResolution> {
-  return resolveOwner(request);
-}
+import { OWNER_COOKIE, type OwnerResolution } from "@/lib/owner";
 
 export function jsonWithOwner(
   body: unknown,
