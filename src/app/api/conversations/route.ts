@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { withOwner, jsonWithOwner } from "@/lib/api-owner";
+import { jsonWithOwner } from "@/lib/api-owner";
+import { requireConversationCaller, requireJsonContentType } from "@/lib/api-guard";
 import {
   createConversation,
   listConversations,
@@ -7,7 +8,10 @@ import {
 } from "@/lib/conversations";
 
 export async function GET(request: Request) {
-  const owner = await withOwner(request);
+  const gate = await requireConversationCaller(request, { write: false });
+  if (!gate.ok) return gate.response;
+  const { owner } = gate;
+
   const url = new URL(request.url);
   const kindParam = url.searchParams.get("kind");
   const kind =
@@ -39,7 +43,13 @@ const createSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const owner = await withOwner(request);
+  const badType = requireJsonContentType(request);
+  if (badType) return badType;
+
+  const gate = await requireConversationCaller(request, { write: true });
+  if (!gate.ok) return gate.response;
+  const { owner } = gate;
+
   try {
     const json = await request.json();
     const parsed = createSchema.safeParse(json);

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { withOwner, jsonWithOwner } from "@/lib/api-owner";
+import { jsonWithOwner } from "@/lib/api-owner";
+import { requireConversationCaller, requireJsonContentType } from "@/lib/api-guard";
 import {
   deleteConversation,
   getConversation,
@@ -9,7 +10,9 @@ import {
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(request: Request, ctx: Ctx) {
-  const owner = await withOwner(request);
+  const gate = await requireConversationCaller(request, { write: false });
+  if (!gate.ok) return gate.response;
+  const { owner } = gate;
   const { id } = await ctx.params;
   try {
     const conversation = await getConversation(owner.ownerId, id);
@@ -39,7 +42,12 @@ const putSchema = z.object({
 });
 
 export async function PUT(request: Request, ctx: Ctx) {
-  const owner = await withOwner(request);
+  const badType = requireJsonContentType(request);
+  if (badType) return badType;
+
+  const gate = await requireConversationCaller(request, { write: true });
+  if (!gate.ok) return gate.response;
+  const { owner } = gate;
   const { id } = await ctx.params;
   try {
     const json = await request.json();
@@ -72,7 +80,9 @@ export async function PUT(request: Request, ctx: Ctx) {
 }
 
 export async function DELETE(request: Request, ctx: Ctx) {
-  const owner = await withOwner(request);
+  const gate = await requireConversationCaller(request, { write: true });
+  if (!gate.ok) return gate.response;
+  const { owner } = gate;
   const { id } = await ctx.params;
   try {
     const ok = await deleteConversation(owner.ownerId, id);
