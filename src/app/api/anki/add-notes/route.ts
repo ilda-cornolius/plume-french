@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { guardAnkiAddNotes, requireJsonContentType } from "@/lib/api-guard";
+import {
+  attachRateCookie,
+  guardAnkiHeavy,
+  readJsonBodyCapped,
+  requireJsonContentType,
+} from "@/lib/api-guard";
 import { ankiDownloadCollection, ankiUploadCollection } from "@/lib/ankiweb";
 import { addCardsToCollection, type LearnableCard } from "@/lib/anki-mutate";
 import {
@@ -27,9 +32,6 @@ export async function POST(req: Request) {
   const badType = requireJsonContentType(req);
   if (badType) return badType;
 
-  const rate = guardAnkiAddNotes(req);
-  if (!rate.ok) return rate.response;
-
   const jar = await cookies();
   const token = jar.get(COOKIE_NAME)?.value;
   const session = token
@@ -46,11 +48,18 @@ export async function POST(req: Request) {
     );
   }
 
+  const rate = await guardAnkiHeavy("add", session.hkey);
+  if (!rate.ok) return rate.response;
+
   try {
-    const json = await req.json();
-    const parsed = bodySchema.safeParse(json);
+    const body = await readJsonBodyCapped(req, 256 * 1024);
+    if (!body.ok) return attachRateCookie(body.response, rate.newRateCookie);
+    const parsed = bodySchema.safeParse(body.json);
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid cards payload" }, { status: 400 });
+      return attachRateCookie(
+        NextResponse.json({ error: "Invalid cards payload" }, { status: 400 }),
+        rate.newRateCookie
+      );
     }
 
     let auth = { hkey: session.hkey, endpoint: session.endpoint };
@@ -64,7 +73,14 @@ export async function POST(req: Request) {
     );
 
     if (added === 0) {
-      return NextResponse.json({ ok: true, added: 0, message: "No new cards to add." });
+      return attachRateCookie(
+        NextResponse.json({
+          ok: true,
+          added: 0,
+          message: "No new cards to add.",
+        }),
+        rate.newRateCookie
+      );
     }
 
     const uploadedEndpoint = await ankiUploadCollection(auth, bytes);
@@ -88,11 +104,14 @@ export async function POST(req: Request) {
         sessionCookieOptions()
       );
     }
-    return res;
+    return attachRateCookie(res, rate.newRateCookie);
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "AnkiWeb upload failed";
     const safe = message.replace(/password|passwd|hkey|key=/gi, "[redacted]");
-    return NextResponse.json({ error: safe }, { status: 502 });
+    return attachRateCookie(
+      NextResponse.json({ error: safe }, { status: 502 }),
+      rate.newRateCookie
+    );
   }
 }

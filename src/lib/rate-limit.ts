@@ -1,8 +1,13 @@
+import { cookies } from "next/headers";
+
 type Bucket = { count: number; resetAt: number };
 const buckets = new Map<string, Bucket>();
 
 type Lockout = { fails: number; lockedUntil: number };
 const lockouts = new Map<string, Lockout>();
+
+/** Opaque browser bucket cookie — server-minted, not client-supplied IP. */
+export const RATE_COOKIE = "plume_rl";
 
 export function rateLimitOk(
   key: string,
@@ -62,13 +67,38 @@ export function clearFailures(key: string): void {
   lockouts.delete(key);
 }
 
-export function clientIp(request: Request): string {
-  const xf = request.headers.get("x-forwarded-for");
-  if (xf) {
-    const first = xf.split(",")[0]?.trim();
-    if (first) return first.slice(0, 64);
+/**
+ * Stable per-browser rate-limit subject from a server-minted httpOnly cookie.
+ * Never trusts X-Forwarded-For / X-Real-Ip (client-spoofable).
+ */
+export async function browserRateSubject(): Promise<{
+  subject: string;
+  newCookie: string | null;
+}> {
+  const jar = await cookies();
+  const existing = jar.get(RATE_COOKIE)?.value;
+  if (existing && /^[0-9a-f-]{36}$/i.test(existing)) {
+    return { subject: `rl:${existing}`, newCookie: null };
   }
-  const real = request.headers.get("x-real-ip")?.trim();
-  if (real) return real.slice(0, 64);
-  return "unknown";
+  const minted = crypto.randomUUID();
+  return { subject: `rl:${minted}`, newCookie: minted };
+}
+
+export function rateCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  };
+}
+
+/** Hash a secret-ish token into a short rate-limit key (e.g. Anki hkey). */
+export function hashSubject(prefix: string, value: string): string {
+  let h = 0;
+  for (let i = 0; i < value.length; i++) {
+    h = (h * 31 + value.charCodeAt(i)) >>> 0;
+  }
+  return `${prefix}:${h.toString(16)}`;
 }

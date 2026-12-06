@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { attachRateCookie, guardAnkiHeavy } from "@/lib/api-guard";
 import { ankiDownloadCollection } from "@/lib/ankiweb";
 import { parseAnkiCollection } from "@/lib/anki-parse";
 import { DEMO_COLLECTION } from "@/lib/demo-decks";
@@ -11,7 +12,7 @@ import {
   type StoredAnkiSession,
 } from "@/lib/session";
 
-export async function GET() {
+async function syncCollection() {
   const jar = await cookies();
   const token = jar.get(COOKIE_NAME)?.value;
   const session = token
@@ -19,15 +20,23 @@ export async function GET() {
     : null;
 
   if (!session?.hkey) {
-    return NextResponse.json({
-      connected: false,
-      demo: true,
-      username: null,
-      collection: DEMO_COLLECTION,
-      message:
-        "Not connected to AnkiWeb — showing labeled demo decks. Connect to sync your collection.",
-    });
+    const rate = await guardAnkiHeavy("sync", null);
+    if (!rate.ok) return rate.response;
+    return attachRateCookie(
+      NextResponse.json({
+        connected: false,
+        demo: true,
+        username: null,
+        collection: DEMO_COLLECTION,
+        message:
+          "Not connected to AnkiWeb — showing labeled demo decks. Connect to sync your collection.",
+      }),
+      rate.newRateCookie
+    );
   }
+
+  const rate = await guardAnkiHeavy("sync", session.hkey);
+  if (!rate.ok) return rate.response;
 
   try {
     const { bytes, endpoint } = await ankiDownloadCollection({
@@ -46,7 +55,6 @@ export async function GET() {
       endpoint,
     });
 
-    // Persist regional endpoint discovered via 303/meta hostNum
     if (endpoint && endpoint !== session.endpoint) {
       const updated: StoredAnkiSession = { ...session, endpoint };
       res.cookies.set(
@@ -55,23 +63,30 @@ export async function GET() {
         sessionCookieOptions()
       );
     }
-    return res;
+    return attachRateCookie(res, rate.newRateCookie);
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "AnkiWeb sync failed";
     const safe = message.replace(/password|passwd|hkey/gi, "[redacted]");
-    return NextResponse.json({
-      connected: true,
-      demo: true,
-      username: session.username,
-      connectedAt: session.connectedAt,
-      collection: DEMO_COLLECTION,
-      message: `Live sync failed (${safe}). Showing labeled demo data.`,
-      error: safe,
-    });
+    return attachRateCookie(
+      NextResponse.json({
+        connected: true,
+        demo: true,
+        username: session.username,
+        connectedAt: session.connectedAt,
+        collection: DEMO_COLLECTION,
+        message: `Live sync failed (${safe}). Showing labeled demo data.`,
+        error: safe,
+      }),
+      rate.newRateCookie
+    );
   }
 }
 
+export async function GET() {
+  return syncCollection();
+}
+
 export async function POST() {
-  return GET();
+  return syncCollection();
 }
