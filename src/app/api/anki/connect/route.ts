@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  attachRateCookie,
   guardAnkiConnect,
   noteAnkiConnectFailure,
   noteAnkiConnectSuccess,
+  readJsonBodyCapped,
   requireJsonContentType,
 } from "@/lib/api-guard";
 import { ankiLogin, ankiMeta } from "@/lib/ankiweb";
@@ -24,15 +26,19 @@ export async function POST(req: Request) {
     const badType = requireJsonContentType(req);
     if (badType) return badType;
 
-    const gate = guardAnkiConnect(req);
+    const gate = await guardAnkiConnect(req);
     if (!gate.ok) return gate.response;
 
-    const json = await req.json();
-    const parsed = bodySchema.safeParse(json);
+    const body = await readJsonBodyCapped(req, 4_096);
+    if (!body.ok) return attachRateCookie(body.response, gate.newRateCookie);
+    const parsed = bodySchema.safeParse(body.json);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Username and password required" },
-        { status: 400 }
+      return attachRateCookie(
+        NextResponse.json(
+          { error: "Username and password required" },
+          { status: 400 }
+        ),
+        gate.newRateCookie
       );
     }
 
@@ -43,14 +49,16 @@ export async function POST(req: Request) {
       auth = await ankiLogin(username, password);
     } catch (err) {
       const locked = noteAnkiConnectFailure(gate.key);
-      if (locked) return locked;
+      if (locked) return attachRateCookie(locked, gate.newRateCookie);
       const message =
         err instanceof Error ? err.message : "Could not connect to AnkiWeb";
       const safe = message.replace(/password|passwd|hkey/gi, "[redacted]");
-      return NextResponse.json({ error: safe }, { status: 401 });
+      return attachRateCookie(
+        NextResponse.json({ error: safe }, { status: 401 }),
+        gate.newRateCookie
+      );
     }
 
-    // Resolve regional host (308/303 Location or hostNum) and persist it
     try {
       const { endpoint } = await ankiMeta(auth);
       auth = { ...auth, endpoint };
@@ -74,7 +82,7 @@ export async function POST(req: Request) {
       endpoint: session.endpoint,
     });
     res.cookies.set(COOKIE_NAME, token, sessionCookieOptions());
-    return res;
+    return attachRateCookie(res, gate.newRateCookie);
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Could not connect to AnkiWeb";

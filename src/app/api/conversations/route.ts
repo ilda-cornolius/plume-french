@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { jsonWithOwner } from "@/lib/api-owner";
-import { requireConversationCaller, requireJsonContentType } from "@/lib/api-guard";
+import {
+  readJsonBodyCapped,
+  requireConversationCaller,
+  requireJsonContentType,
+} from "@/lib/api-guard";
 import {
   createConversation,
   listConversations,
@@ -10,7 +14,7 @@ import {
 export async function GET(request: Request) {
   const gate = await requireConversationCaller(request, { write: false });
   if (!gate.ok) return gate.response;
-  const { owner } = gate;
+  const { owner, newRateCookie } = gate;
 
   const url = new URL(request.url);
   const kindParam = url.searchParams.get("kind");
@@ -23,7 +27,8 @@ export async function GET(request: Request) {
     const items = await listConversations(owner.ownerId, kind);
     return jsonWithOwner(
       { conversations: items, ownerLabel: owner.label },
-      owner
+      owner,
+      { newRateCookie }
     );
   } catch (e) {
     return jsonWithOwner(
@@ -32,7 +37,7 @@ export async function GET(request: Request) {
         conversations: [],
       },
       owner,
-      { status: 500 }
+      { status: 500, newRateCookie }
     );
   }
 }
@@ -48,27 +53,35 @@ export async function POST(request: Request) {
 
   const gate = await requireConversationCaller(request, { write: true });
   if (!gate.ok) return gate.response;
-  const { owner } = gate;
+  const { owner, newRateCookie } = gate;
 
   try {
-    const json = await request.json();
-    const parsed = createSchema.safeParse(json);
+    const body = await readJsonBodyCapped(request, 8_192);
+    if (!body.ok) return body.response;
+    const parsed = createSchema.safeParse(body.json);
     if (!parsed.success) {
-      return jsonWithOwner({ error: "Invalid body" }, owner, { status: 400 });
+      return jsonWithOwner({ error: "Invalid body" }, owner, {
+        status: 400,
+        newRateCookie,
+      });
     }
     const conversation = await createConversation(
       owner.ownerId,
       parsed.data.kind,
       parsed.data.title
     );
-    return jsonWithOwner({ conversation, ownerLabel: owner.label }, owner);
+    return jsonWithOwner(
+      { conversation, ownerLabel: owner.label },
+      owner,
+      { newRateCookie }
+    );
   } catch (e) {
     return jsonWithOwner(
       {
         error: e instanceof Error ? e.message : "Failed to create conversation",
       },
       owner,
-      { status: 500 }
+      { status: 500, newRateCookie }
     );
   }
 }

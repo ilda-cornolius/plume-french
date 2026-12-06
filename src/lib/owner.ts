@@ -13,9 +13,9 @@ export type OwnerResolution = {
 };
 
 export type ResolveOwnerOptions = {
-  /** When false, never mint a new anonymous owner (default true for local). */
+  /** When false, never mint a new anonymous owner. */
   allowMint?: boolean;
-  /** IP / network key used to cap anonymous minting. */
+  /** Browser rate-limit subject used to cap anonymous minting (not client IP). */
   clientKey?: string;
 };
 
@@ -76,9 +76,9 @@ export async function resolveOwnerNoMint(
 
 /**
  * Resolve who owns conversation data:
- * 1) Cursor app identity (hosted private/team)
+ * 1) Cursor app identity
  * 2) Google Auth.js session
- * 3) Durable anonymous cookie (optionally minted under an IP cap)
+ * 3) Durable anonymous cookie (optionally minted under a browser-cookie cap)
  */
 export async function resolveOwner(
   request: Request,
