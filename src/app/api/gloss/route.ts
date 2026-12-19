@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requirePaidApiCaller } from "@/lib/api-guard";
+import { attachRateCookie, resolvePracticeCaller } from "@/lib/api-guard";
 import { chatCompletion, getProviderStatus } from "@/lib/llm";
 import {
   infoManyLocal,
@@ -36,8 +36,8 @@ function pickField(
 
 export async function POST(req: Request) {
   try {
-    const gate = await requirePaidApiCaller(req);
-    if (!gate.ok) return gate.response;
+    const gate = await resolvePracticeCaller(req);
+    if ("response" in gate) return gate.response;
 
     const json = await req.json();
     const parsed = bodySchema.safeParse(json);
@@ -71,18 +71,21 @@ export async function POST(req: Request) {
     }
 
     const status = getProviderStatus();
-    if (!status.configured) {
+    if (!gate.paid || !status.configured) {
       for (const w of missingEn) glosses[w] = localGloss(w) || "…";
       for (const w of missingIpa) {
         pronunciations[w] = localIpa(w) || "";
       }
-      return NextResponse.json({
+      const res = NextResponse.json({
         glosses,
         pronunciations,
         source: "local",
         configured: false,
-        message: "Set GEMINI_API_KEY for fuller glosses & say-it spellings.",
+        message: gate.paid
+          ? "Set GEMINI_API_KEY for fuller glosses & say-it spellings."
+          : "Using on-device glosses. Sign in for Gemini glosses.",
       });
+      return attachRateCookie(res, gate.newRateCookie);
     }
 
     const llm = await chatCompletion(

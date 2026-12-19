@@ -119,7 +119,7 @@ async function modelRewrite(text: string): Promise<RewriteResult | null> {
 }
 
 /** Lexicon + pattern rewriter for Franglais when no API key is configured. */
-function localAiRewrite(text: string): RewriteResult {
+export function localAiRewrite(text: string): RewriteResult {
   const original = text.trim();
   const lower = original.toLowerCase();
   const issues: RewriteIssue[] = [];

@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { aiConfigured, rewriteToFrench } from "@/lib/ai-rewrite";
-import { requirePaidApiCaller } from "@/lib/api-guard";
+import {
+  aiConfigured,
+  localAiRewrite,
+  rewriteToFrench,
+} from "@/lib/ai-rewrite";
+import {
+  attachRateCookie,
+  resolvePracticeCaller,
+} from "@/lib/api-guard";
 import { getProviderStatus } from "@/lib/llm";
 
 const bodySchema = z.object({
@@ -10,21 +17,27 @@ const bodySchema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const gate = await requirePaidApiCaller(req);
-    if (!gate.ok) return gate.response;
+    const gate = await resolvePracticeCaller(req);
+    if ("response" in gate) return gate.response;
 
     const json = await req.json();
     const parsed = bodySchema.safeParse(json);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     }
-    const result = await rewriteToFrench(parsed.data.text);
+
+    const result = gate.paid
+      ? await rewriteToFrench(parsed.data.text)
+      : localAiRewrite(parsed.data.text.trim() || parsed.data.text);
     const status = getProviderStatus();
-    return NextResponse.json({
+    const res = NextResponse.json({
       ...result,
-      aiConfigured: aiConfigured(),
-      providerStatus: status,
+      aiConfigured: gate.paid && aiConfigured(),
+      providerStatus: gate.paid
+        ? status
+        : { configured: false, providers: status.providers, active: "local" },
     });
+    return attachRateCookie(res, gate.newRateCookie);
   } catch {
     return NextResponse.json({ error: "Rewrite failed" }, { status: 500 });
   }

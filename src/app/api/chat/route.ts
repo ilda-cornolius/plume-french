@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requirePaidApiCaller } from "@/lib/api-guard";
+import { attachRateCookie, resolvePracticeCaller } from "@/lib/api-guard";
 import { chatCompletion, getProviderStatus } from "@/lib/llm";
 
 const messageSchema = z.object({
@@ -32,8 +32,8 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const gate = await requirePaidApiCaller(req);
-    if (!gate.ok) return gate.response;
+    const gate = await resolvePracticeCaller(req);
+    if ("response" in gate) return gate.response;
 
     const json = await req.json();
     const parsed = bodySchema.safeParse(json);
@@ -42,24 +42,26 @@ export async function POST(req: Request) {
     }
 
     const status = getProviderStatus();
-    const llm = await chatCompletion(
-      [
-        { role: "system", content: SYSTEM },
-        ...parsed.data.messages.map((m) => ({
-          role: m.role as "user" | "assistant",
-          content: m.content,
-        })),
-      ],
-      { temperature: 0.7 }
-    );
+    if (gate.paid) {
+      const llm = await chatCompletion(
+        [
+          { role: "system", content: SYSTEM },
+          ...parsed.data.messages.map((m) => ({
+            role: m.role as "user" | "assistant",
+            content: m.content,
+          })),
+        ],
+        { temperature: 0.7 }
+      );
 
-    if (llm) {
-      return NextResponse.json({
-        reply: llm.content.trim(),
-        provider: llm.provider,
-        model: llm.model,
-        configured: true,
-      });
+      if (llm) {
+        return NextResponse.json({
+          reply: llm.content.trim(),
+          provider: llm.provider,
+          model: llm.model,
+          configured: true,
+        });
+      }
     }
 
     // Local fallback — scripted friendly French so chat still works offline
@@ -67,14 +69,16 @@ export async function POST(req: Request) {
       [...parsed.data.messages].reverse().find((m) => m.role === "user")
         ?.content || "";
     const idx = Math.abs(lastUser.length) % LOCAL_REPLIES.length;
-    return NextResponse.json({
+    const res = NextResponse.json({
       reply: LOCAL_REPLIES[idx],
       provider: "local",
       model: "plume-local-chat",
-      configured: status.configured,
-      message:
-        "No Gemini/Groq/OpenAI key configured — using local chat lines. Set GEMINI_API_KEY for real conversation practice.",
+      configured: gate.paid && status.configured,
+      message: gate.paid
+        ? "No Gemini/Groq/OpenAI key configured — using local chat lines. Set GEMINI_API_KEY for real conversation practice."
+        : "Using on-device chat lines. Sign in for Gemini conversation practice.",
     });
+    return attachRateCookie(res, gate.newRateCookie);
   } catch {
     return NextResponse.json({ error: "Chat failed" }, { status: 500 });
   }
