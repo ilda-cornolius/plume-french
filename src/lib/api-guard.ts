@@ -94,8 +94,8 @@ export async function requirePaidApiCaller(
 }
 
 /**
- * Conversation storage: rate-limit by owner / browser cookie (not XFF).
- * Hosted: do not mint new anonymous owners (sign-in or existing cookie only).
+ * Conversation storage: rate-limit by owner / signed browser cookie.
+ * Anonymous owners are accepted only with a server-signed cookie.
  */
 export async function requireConversationCaller(
   request: Request,
@@ -114,9 +114,9 @@ export async function requireConversationCaller(
     };
   }
 
-  const allowMint = !isHosted();
+  // Mint only server-signed anonymous cookies so visitors cannot forge owner IDs.
   const owner = await resolveOwner(request, {
-    allowMint,
+    allowMint: true,
     clientKey: subject,
   });
   if (!owner) {

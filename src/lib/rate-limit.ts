@@ -1,4 +1,9 @@
 import { cookies } from "next/headers";
+import {
+  canSignCookies,
+  readSignedUuidCookie,
+  signUuidCookie,
+} from "@/lib/signed-cookie";
 
 type Bucket = { count: number; resetAt: number };
 const buckets = new Map<string, Bucket>();
@@ -6,7 +11,7 @@ const buckets = new Map<string, Bucket>();
 type Lockout = { fails: number; lockedUntil: number };
 const lockouts = new Map<string, Lockout>();
 
-/** Opaque browser bucket cookie — server-minted, not client-supplied IP. */
+/** Opaque browser bucket cookie — server-minted and HMAC-signed. */
 export const RATE_COOKIE = "plume_rl";
 
 export function rateLimitOk(
@@ -68,20 +73,27 @@ export function clearFailures(key: string): void {
 }
 
 /**
- * Stable per-browser rate-limit subject from a server-minted httpOnly cookie.
- * Never trusts X-Forwarded-For / X-Real-Ip (client-spoofable).
+ * Stable per-browser rate-limit subject from a server-signed httpOnly cookie.
+ * Unsigned or forged values are ignored and replaced.
  */
 export async function browserRateSubject(): Promise<{
   subject: string;
   newCookie: string | null;
 }> {
   const jar = await cookies();
-  const existing = jar.get(RATE_COOKIE)?.value;
-  if (existing && /^[0-9a-f-]{36}$/i.test(existing)) {
+  const existing = readSignedUuidCookie(jar.get(RATE_COOKIE)?.value);
+  if (existing) {
     return { subject: `rl:${existing}`, newCookie: null };
   }
+  if (!canSignCookies()) {
+    return { subject: "rl:unsigned", newCookie: null };
+  }
   const minted = crypto.randomUUID();
-  return { subject: `rl:${minted}`, newCookie: minted };
+  const signed = signUuidCookie(minted);
+  if (!signed) {
+    return { subject: "rl:unsigned", newCookie: null };
+  }
+  return { subject: `rl:${minted}`, newCookie: signed };
 }
 
 export function rateCookieOptions() {
