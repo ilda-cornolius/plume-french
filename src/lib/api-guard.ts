@@ -94,6 +94,35 @@ export async function requirePaidApiCaller(
 }
 
 /**
+ * Same paid gate, but unsigned public visitors may still use on-device
+ * fallbacks (local rewrite / gloss / chat). Gemini stays signed-in only.
+ */
+export async function resolvePracticeCaller(
+  request: Request
+): Promise<
+  | { paid: true; owner: OwnerResolution; newRateCookie: string | null }
+  | { paid: false; newRateCookie: string | null }
+  | { paid: false; response: NextResponse }
+> {
+  const paid = await requirePaidApiCaller(request);
+  if (paid.ok) {
+    return { paid: true, owner: paid.owner, newRateCookie: null };
+  }
+  if (paid.response.status === 429) {
+    return { paid: false, response: paid.response };
+  }
+
+  const { subject, newCookie } = await browserRateSubject();
+  if (!rateLimitOk(`local:${subject}`, 30, WINDOW_MS)) {
+    return {
+      paid: false,
+      response: attachRateCookie(tooMany(), newCookie),
+    };
+  }
+  return { paid: false, newRateCookie: newCookie };
+}
+
+/**
  * Conversation storage: rate-limit by owner / signed browser cookie.
  * Anonymous owners are accepted only with a server-signed cookie.
  */
