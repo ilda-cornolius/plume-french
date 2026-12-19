@@ -36,6 +36,7 @@ type ConvSummary = {
 };
 
 const EXAMPLES = [
+  "I went to the store today",
   "je want to le store",
   "j'ai un pomme",
   "I want to eat avec mon friend",

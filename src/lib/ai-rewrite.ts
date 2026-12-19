@@ -118,11 +118,156 @@ async function modelRewrite(text: string): Promise<RewriteResult | null> {
   }
 }
 
+type PhraseHit = {
+  corrected: string;
+  intent: string;
+  notes: RewriteIssue[];
+};
+
+const WENT_PLACES: {
+  re: RegExp;
+  dest: string;
+  en: string;
+}[] = [
+  {
+    re: /^(?:to\s+)?(?:the\s+|le\s+|la\s+)?(?:store|shop|magasin|boutique)$/i,
+    dest: "au magasin",
+    en: "the store",
+  },
+  {
+    re: /^(?:to\s+)?(?:the\s+|l['’])?(?:school|école)$/i,
+    dest: "à l'école",
+    en: "school",
+  },
+  {
+    re: /^(?:to\s+)?(?:the\s+)?(?:work|travail|job)$/i,
+    dest: "au travail",
+    en: "work",
+  },
+  {
+    re: /^(?:to\s+)?(?:the\s+|le\s+)?(?:park|parc)$/i,
+    dest: "au parc",
+    en: "the park",
+  },
+  {
+    re: /^(?:to\s+)?(?:the\s+|le\s+)?(?:cafe|café|coffee shop)$/i,
+    dest: "au café",
+    en: "the café",
+  },
+  {
+    re: /^(?:to\s+)?(?:the\s+|le\s+)?(?:market|marché)$/i,
+    dest: "au marché",
+    en: "the market",
+  },
+  {
+    re: /^(?:to\s+)?(?:the\s+|la\s+)?(?:pharmacy|pharmacie)$/i,
+    dest: "à la pharmacie",
+    en: "the pharmacy",
+  },
+  {
+    re: /^(?:to\s+)?(?:the\s+|la\s+)?(?:bank|banque)$/i,
+    dest: "à la banque",
+    en: "the bank",
+  },
+  {
+    re: /^(?:to\s+)?(?:the\s+|le\s+)?(?:restaurant)$/i,
+    dest: "au restaurant",
+    en: "the restaurant",
+  },
+  {
+    re: /^(?:to\s+)?(?:the\s+)?(?:movies|cinema|cinéma)$/i,
+    dest: "au cinéma",
+    en: "the movies",
+  },
+  {
+    re: /^(?:to\s+)?(?:the\s+|la\s+)?(?:library|bibliothèque|bibliotheque)$/i,
+    dest: "à la bibliothèque",
+    en: "the library",
+  },
+  {
+    re: /^(?:to\s+)?(?:home|maison|house|chez moi)$/i,
+    dest: "à la maison",
+    en: "home",
+  },
+];
+
+function wentNotes(placeEn: string, dest: string): RewriteIssue[] {
+  return [
+    {
+      type: "vocabulary",
+      original: "went",
+      suggestion: "suis allé(e)",
+      explanation: "Past of « aller »: je suis allé / allée.",
+    },
+    {
+      type: "vocabulary",
+      original: placeEn,
+      suggestion: dest,
+      explanation: `« ${placeEn} » → « ${dest} ».`,
+    },
+  ];
+}
+
+/** Everyday “I/we went to …” Franglais, including today/yesterday. */
+function matchWentPhrase(original: string): PhraseHit | null {
+  const m = original
+    .trim()
+    .match(
+      /^(?:(today|yesterday|aujourd'hui|hier)\s+)?(i|je|we|nous)\s+went(?:\s+to)?\s+(.+?)(?:\s+(today|yesterday|aujourd'hui|hier))?[.!?]*$/i
+    );
+  if (!m) return null;
+
+  const timeRaw = (m[1] || m[4] || "").toLowerCase();
+  const subject = m[2].toLowerCase();
+  const place = m[3].trim().replace(/[.!?]+$/, "");
+  const hit = WENT_PLACES.find((p) => p.re.test(place));
+  if (!hit) return null;
+
+  const plural = subject === "we" || subject === "nous";
+  const verb = plural ? "Nous sommes allé(e)s" : "Je suis allé(e)";
+  const timeFr =
+    timeRaw === "yesterday" || timeRaw === "hier"
+      ? " hier"
+      : timeRaw === "today" || timeRaw === "aujourd'hui"
+        ? " aujourd'hui"
+        : "";
+  const timeEn =
+    timeRaw === "yesterday" || timeRaw === "hier"
+      ? " yesterday"
+      : timeRaw === "today" || timeRaw === "aujourd'hui"
+        ? " today"
+        : "";
+
+  const who = plural ? "We" : "I";
+  const intent =
+    hit.en === "home"
+      ? `${who} went home${timeEn}`
+      : `${who} went to ${hit.en}${timeEn}`;
+
+  return {
+    corrected: `${verb} ${hit.dest}${timeFr}.`,
+    intent,
+    notes: wentNotes(hit.en, hit.dest),
+  };
+}
+
 /** Lexicon + pattern rewriter for Franglais when no API key is configured. */
 export function localAiRewrite(text: string): RewriteResult {
   const original = text.trim();
   const lower = original.toLowerCase();
   const issues: RewriteIssue[] = [];
+
+  const went = matchWentPhrase(original);
+  if (went) {
+    return {
+      original,
+      corrected: went.corrected,
+      intent: went.intent,
+      issues: went.notes,
+      source: "local-ai",
+      model: "plume-local-franglais",
+    };
+  }
 
   // Phrase-level templates (intent first)
   const phrases: {
@@ -299,6 +444,8 @@ export function localAiRewrite(text: string): RewriteResult {
     need: "ai besoin de",
     go: "vais",
     going: "vais",
+    went: "suis allé(e)",
+    gone: "allé(e)",
     to: "à",
     the: "le",
     a: "un",
@@ -314,6 +461,13 @@ export function localAiRewrite(text: string): RewriteResult {
     from: "de",
     store: "magasin",
     shop: "boutique",
+    park: "parc",
+    market: "marché",
+    pharmacy: "pharmacie",
+    bank: "banque",
+    restaurant: "restaurant",
+    movies: "cinéma",
+    library: "bibliothèque",
     food: "nourriture",
     water: "eau",
     bread: "pain",
@@ -421,19 +575,19 @@ export function localAiRewrite(text: string): RewriteResult {
       type: "gender",
     },
     {
-      re: /\bau\s+le\s+/gi,
+      re: /(?:^|[^A-Za-zÀ-ÿ])au\s+le\s+/gi,
+      to: " au ",
+      explanation: "« à + le » contracts to « au ».",
+      type: "grammar",
+    },
+    {
+      re: /à\s+le\s+/gi,
       to: "au ",
       explanation: "« à + le » contracts to « au ».",
       type: "grammar",
     },
     {
-      re: /\bà\s+le\s+/gi,
-      to: "au ",
-      explanation: "« à + le » contracts to « au ».",
-      type: "grammar",
-    },
-    {
-      re: /\bà\s+les\s+/gi,
+      re: /à\s+les\s+/gi,
       to: "aux ",
       explanation: "« à + les » contracts to « aux ».",
       type: "grammar",
