@@ -132,6 +132,44 @@ export function localAiRewrite(text: string): RewriteResult {
     notes: RewriteIssue[];
   }[] = [
     {
+      test: /\b(i|je)\s+went\s+to\s+(the\s+|le\s+)?store\s+today\b/i,
+      corrected: "Je suis allé(e) au magasin aujourd'hui.",
+      intent: "I went to the store today",
+      notes: [
+        {
+          type: "vocabulary",
+          original: "went",
+          suggestion: "suis allé(e)",
+          explanation: "Past of « aller »: je suis allé / allée.",
+        },
+        {
+          type: "vocabulary",
+          original: "to the store",
+          suggestion: "au magasin",
+          explanation: "« store » → « magasin »; « à + le » contracts to « au ».",
+        },
+      ],
+    },
+    {
+      test: /\b(i|je)\s+went\s+to\s+(the\s+|le\s+)?store\b/i,
+      corrected: "Je suis allé(e) au magasin.",
+      intent: "I went to the store",
+      notes: [
+        {
+          type: "vocabulary",
+          original: "went",
+          suggestion: "suis allé(e)",
+          explanation: "Past of « aller »: je suis allé / allée.",
+        },
+        {
+          type: "vocabulary",
+          original: "to the store",
+          suggestion: "au magasin",
+          explanation: "« store » → « magasin »; « à + le » contracts to « au ».",
+        },
+      ],
+    },
+    {
       test: /\bje\s+want\s+to\s+(go\s+to\s+)?(le\s+)?store\b/i,
       corrected: "Je veux aller au magasin.",
       intent: "I want to go to the store",
@@ -299,6 +337,8 @@ export function localAiRewrite(text: string): RewriteResult {
     need: "ai besoin de",
     go: "vais",
     going: "vais",
+    went: "suis allé(e)",
+    gone: "allé(e)",
     to: "à",
     the: "le",
     a: "un",
@@ -421,19 +461,19 @@ export function localAiRewrite(text: string): RewriteResult {
       type: "gender",
     },
     {
-      re: /\bau\s+le\s+/gi,
+      re: /(?:^|[^A-Za-zÀ-ÿ])au\s+le\s+/gi,
+      to: " au ",
+      explanation: "« à + le » contracts to « au ».",
+      type: "grammar",
+    },
+    {
+      re: /à\s+le\s+/gi,
       to: "au ",
       explanation: "« à + le » contracts to « au ».",
       type: "grammar",
     },
     {
-      re: /\bà\s+le\s+/gi,
-      to: "au ",
-      explanation: "« à + le » contracts to « au ».",
-      type: "grammar",
-    },
-    {
-      re: /\bà\s+les\s+/gi,
+      re: /à\s+les\s+/gi,
       to: "aux ",
       explanation: "« à + les » contracts to « aux ».",
       type: "grammar",
