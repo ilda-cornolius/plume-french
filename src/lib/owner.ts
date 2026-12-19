@@ -2,6 +2,11 @@ import { cookies } from "next/headers";
 import { getIdentity } from "../../cursor/identity";
 import { auth } from "@/auth";
 import { rateLimitOk } from "@/lib/rate-limit";
+import {
+  canSignCookies,
+  readSignedUuidCookie,
+  signUuidCookie,
+} from "@/lib/signed-cookie";
 
 export const OWNER_COOKIE = "plume_owner";
 
@@ -62,8 +67,8 @@ export async function resolveOwnerNoMint(
   }
 
   const jar = await cookies();
-  const existing = jar.get(OWNER_COOKIE)?.value;
-  if (existing && /^[0-9a-f-]{36}$/i.test(existing)) {
+  const existing = readSignedUuidCookie(jar.get(OWNER_COOKIE)?.value);
+  if (existing) {
     return {
       ownerId: `anon:${existing}`,
       newOwnerCookie: null,
@@ -78,7 +83,7 @@ export async function resolveOwnerNoMint(
  * Resolve who owns conversation data:
  * 1) Cursor app identity
  * 2) Google Auth.js session
- * 3) Durable anonymous cookie (optionally minted under a browser-cookie cap)
+ * 3) Server-signed anonymous cookie (optionally minted under a browser-cookie cap)
  */
 export async function resolveOwner(
   request: Request,
@@ -89,6 +94,7 @@ export async function resolveOwner(
 
   const allowMint = opts.allowMint !== false;
   if (!allowMint) return null;
+  if (!canSignCookies()) return null;
 
   const mintKey = `owner:mint:${opts.clientKey || "unknown"}`;
   if (!rateLimitOk(mintKey, MINT_MAX_PER_HOUR, 60 * 60_000)) {
@@ -96,9 +102,11 @@ export async function resolveOwner(
   }
 
   const minted = crypto.randomUUID();
+  const signed = signUuidCookie(minted);
+  if (!signed) return null;
   return {
     ownerId: `anon:${minted}`,
-    newOwnerCookie: minted,
+    newOwnerCookie: signed,
     label: "This browser",
   };
 }
