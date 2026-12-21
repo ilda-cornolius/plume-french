@@ -1,6 +1,6 @@
 /* Plume PWA service worker — offline shell cache */
 const CACHE = "plume-shell-v1";
-const PRECACHE = ["/", "/chat", "/decks", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const PRECACHE = ["/", "/chat", "/decks", "/cards", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

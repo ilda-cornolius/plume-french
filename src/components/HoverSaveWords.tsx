@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { normalizeSay } from "@/lib/fr-gloss";
+import { rememberFlashCards } from "@/lib/flash-cards-local";
 
 type WordInfo = { en: string; ipa: string };
 
@@ -145,7 +148,10 @@ export function HoverSaveWords({
   const [flash, setFlash] = useState<string | null>(null);
   const [infos, setInfos] = useState<Record<string, WordInfo>>({});
   const [loading, setLoading] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => setMounted(true), []);
 
   const tokens = tokenizeForHover(text);
   const words = tokens
@@ -262,6 +268,21 @@ export function HoverSaveWords({
       setFlash(null);
       const meaning = en && en !== "…" ? en : infoOf(word).en;
       const pron = ipa || infoOf(word).ipa;
+      const studyMeaning =
+        meaning && meaning !== "…" ? meaning : "English meaning";
+      try {
+        await rememberFlashCards([
+          {
+            front: word,
+            meaning: studyMeaning,
+            pronunciation: pron || "",
+            source: "hover",
+          },
+        ]);
+      } catch {
+        // Device study still works if remember throws unexpectedly
+      }
+
       try {
         const res = await fetch("/api/anki/add-notes", {
           method: "POST",
@@ -273,7 +294,7 @@ export function HoverSaveWords({
               {
                 front: word,
                 back: [
-                  meaning && meaning !== "…" ? meaning : "English meaning",
+                  studyMeaning,
                   pron ? `Pronunciation: ${pron}` : "",
                   "",
                   `Context: « ${text.slice(0, 200)} »`,
@@ -286,34 +307,39 @@ export function HoverSaveWords({
           }),
         });
         const data = await res.json();
+        const studyNote = `Saved « ${word} » for flash cards in Plume.`;
         if (!res.ok) {
-          const msg = data.needsConnect
-            ? "Connect AnkiWeb on the Anki page first."
+          const ankiMsg = data.needsConnect
+            ? "Connect AnkiWeb on the Anki page to also add it there."
             : data.error || "Could not save to Anki";
-          onError?.(msg);
-          setFlash(msg);
+          const msg = `${studyNote} ${ankiMsg}`;
+          onSaved?.(word, msg);
+          if (!onSaved) setFlash(msg);
+          setActive(null);
           return;
         }
         const msg =
           data.message ||
           `Saved « ${word} »${meaning && meaning !== "…" ? ` → ${meaning}` : ""}${pron ? ` ${pron}` : ""}`;
-        onSaved?.(word, msg);
-        setFlash(msg);
+        const combined = `${msg} Ready to study in Plume.`;
+        onSaved?.(word, combined);
+        if (!onSaved) setFlash(combined);
         setActive(null);
       } catch {
-        const msg = "Could not reach Anki upload.";
-        onError?.(msg);
-        setFlash(msg);
+        const msg = `Saved « ${word} » for flash cards in Plume. Could not reach Anki upload.`;
+        onSaved?.(word, msg);
+        if (!onSaved) setFlash(msg);
+        setActive(null);
       } finally {
         setBusy(false);
-        setTimeout(() => setFlash(null), 3500);
+        setTimeout(() => setFlash(null), 4500);
       }
     },
-    [busy, infoOf, onError, onSaved, text]
+    [busy, infoOf, onSaved, text]
   );
 
   return (
-    <span className={className}>
+    <span className={`inline-block max-w-full ${className || ""}`}>
       {tokens.map((t, i) =>
         t.type === "word" && isSaveableWord(t.value) ? (
           <button
@@ -336,7 +362,7 @@ export function HoverSaveWords({
               e.stopPropagation();
               void openWord(t.value, e.currentTarget);
             }}
-            aria-label={`${t.value}${infoOf(t.value).en ? `: ${infoOf(t.value).en}` : ""}${infoOf(t.value).ipa ? ` (${infoOf(t.value).ipa})` : ""}. Meaning, pronunciation, save to Anki`}
+            aria-label={`${t.value}${infoOf(t.value).en ? `: ${infoOf(t.value).en}` : ""}${infoOf(t.value).ipa ? ` (${infoOf(t.value).ipa})` : ""}. Meaning, pronunciation, save to Anki and flash cards`}
           >
             <span
               className={`leading-tight ${
@@ -371,80 +397,95 @@ export function HoverSaveWords({
         )
       )}
 
-      {active && (
-        <div
-          role="dialog"
-          aria-label={`Save ${active.word} to Anki`}
-          className={`pointer-events-auto fixed z-[70] max-w-[min(18rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow ${
-            active.place === "above" ? "-translate-y-full" : ""
-          }`}
-          style={{
-            left: Math.min(
-              Math.max(active.x, 88),
-              (typeof window !== "undefined" ? window.innerWidth : 400) - 88
-            ),
-            top:
-              active.place === "above"
-                ? Math.max(active.y - 8, 56)
-                : active.y,
-          }}
-          onMouseEnter={clearHide}
-          onMouseLeave={scheduleHide}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <div className="relative mb-0.5 flex items-start justify-center">
-            <p className="text-center text-sm font-semibold text-paper">
-              {active.word}
-            </p>
+      {mounted &&
+        active &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-label={`Save ${active.word} to Anki and flash cards`}
+            className={`pointer-events-auto fixed z-[70] max-w-[min(18rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow ${
+              active.place === "above" ? "-translate-y-full" : ""
+            }`}
+            style={{
+              left: Math.min(
+                Math.max(active.x, 88),
+                (typeof window !== "undefined" ? window.innerWidth : 400) - 88
+              ),
+              top:
+                active.place === "above"
+                  ? Math.max(active.y - 8, 56)
+                  : active.y,
+            }}
+            onMouseEnter={clearHide}
+            onMouseLeave={scheduleHide}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="relative mb-0.5 flex items-start justify-center">
+              <p className="text-center text-sm font-semibold text-paper">
+                {active.word}
+              </p>
+              <button
+                type="button"
+                aria-label="Close"
+                className="absolute -right-1 -top-1 min-h-8 min-w-8 rounded-full text-mist/60 hover:text-paper"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setActive(null);
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <div className="mb-1.5 mt-1 space-y-0.5 text-center">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-mist/50">
+                Meaning
+              </p>
+              <p className="text-xs text-mist">
+                {active.en && active.en !== "…"
+                  ? active.en
+                  : infoOf(active.word).en || "…"}
+              </p>
+              <p className="pt-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50">
+                Pronunciation
+              </p>
+              <p className="text-[11px] italic text-citrus/90">
+                {active.ipa || infoOf(active.word).ipa || "…"}
+              </p>
+            </div>
             <button
               type="button"
-              aria-label="Close"
-              className="absolute -right-1 -top-1 min-h-8 min-w-8 rounded-full text-mist/60 hover:text-paper"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setActive(null);
-              }}
+              disabled={busy}
+              onClick={() =>
+                saveWord(
+                  active.word,
+                  active.en || infoOf(active.word).en,
+                  active.ipa || infoOf(active.word).ipa
+                )
+              }
+              className="min-h-10 w-full whitespace-nowrap rounded-full bg-citrus px-3 py-2 text-xs font-semibold text-ink hover:bg-citrus-dim disabled:opacity-50"
             >
-              ×
+              {busy ? "Saving…" : "Save to Anki · Appris"}
             </button>
-          </div>
-          <div className="mb-1.5 mt-1 space-y-0.5 text-center">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-mist/50">
-              Meaning
+            <p className="mt-1.5 text-center text-[10px] leading-snug text-mist/55">
+              Also kept as a flash card in Plume.
             </p>
-            <p className="text-xs text-mist">
-              {active.en && active.en !== "…"
-                ? active.en
-                : infoOf(active.word).en || "…"}
-            </p>
-            <p className="pt-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50">
-              Pronunciation
-            </p>
-            <p className="text-[11px] italic text-citrus/90">
-              {active.ipa || infoOf(active.word).ipa || "…"}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              saveWord(
-                active.word,
-                active.en || infoOf(active.word).en,
-                active.ipa || infoOf(active.word).ipa
-              )
-            }
-            className="min-h-10 w-full whitespace-nowrap rounded-full bg-citrus px-3 py-2 text-xs font-semibold text-ink hover:bg-citrus-dim disabled:opacity-50"
-          >
-            {busy ? "Saving…" : "Save to Anki · Appris"}
-          </button>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {flash && (
-        <span className="mt-2 block text-xs text-mist/80" role="status">
-          {flash}
+        <span
+          className="mt-2 block max-w-full break-words text-xs font-normal text-mist/80"
+          role="status"
+        >
+          {flash}{" "}
+          <Link
+            href="/cards"
+            className="font-semibold text-citrus underline-offset-2 hover:underline"
+          >
+            Study cards
+          </Link>
         </span>
       )}
     </span>

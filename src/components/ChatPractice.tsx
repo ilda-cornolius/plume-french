@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   HoverSaveWords,
@@ -473,13 +474,26 @@ export function ChatPractice() {
           </form>
           {hint && <p className="mt-3 text-xs text-mist/70">{hint}</p>}
           {ankiHint && (
-            <p className="mt-2 text-xs text-citrus" role="status">
-              {ankiHint}
+            <p className="mt-2 max-w-full break-words text-xs text-citrus" role="status">
+              {ankiHint}{" "}
+              <Link
+                href="/cards"
+                className="font-semibold underline-offset-2 hover:underline"
+              >
+                Study cards
+              </Link>
             </p>
           )}
           <p className="mt-2 text-[11px] text-mist/45">
             Tip: hover a word → meaning + pronunciation + Save to Anki · Appris.
-            EN / Pronunciation toggles keep tips under words (synced with Écrire).
+            Saved words are also{" "}
+            <Link
+              href="/cards"
+              className="text-citrus underline-offset-2 hover:underline"
+            >
+              flash cards
+            </Link>
+            . EN / Pronunciation toggles keep tips under words (synced with Écrire).
           </p>
         </div>
       </div>

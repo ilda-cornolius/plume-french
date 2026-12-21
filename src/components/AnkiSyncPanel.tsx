@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import type { AnkiCollectionData } from "@/lib/ankiweb";
 
@@ -166,6 +167,22 @@ export function AnkiSyncPanel() {
           Sign in with AnkiWeb to download deck and note info. Credentials stay
           in an encrypted httpOnly cookie — passwords are never logged.
         </p>
+        <p className="mt-3 text-base text-mist">
+          Words saved in Plume can also be reviewed as{" "}
+          <Link
+            href="/cards"
+            className="font-semibold text-citrus underline-offset-2 hover:underline"
+          >
+            flash cards
+          </Link>{" "}
+          without leaving the app. AnkiWeb upload still works the same way.
+        </p>
+        <Link
+          href="/cards"
+          className="mt-4 inline-flex min-h-11 items-center rounded-full bg-citrus px-5 py-2.5 text-sm font-semibold text-ink hover:bg-citrus-dim"
+        >
+          Study saved cards
+        </Link>
 
         {/* Always-visible account status */}
         <div
