@@ -158,6 +158,22 @@ textarea {
   animation: rise 0.85s ease-out 0.22s both;
 }
 
+@keyframes reviewFlipIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) rotateX(-8deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg);
+  }
+}
+
+.review-flip {
+  transform-origin: 50% 40%;
+  animation: reviewFlipIn 0.35s ease-out both;
+}
+
 .cursor-blink {
   animation: softPulse 1.4s ease-in-out infinite;
 }
