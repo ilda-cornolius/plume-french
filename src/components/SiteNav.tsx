@@ -9,6 +9,7 @@ const links = [
   { href: "/", label: "Écrire" },
   { href: "/chat", label: "Parler" },
   { href: "/decks", label: "Anki" },
+  { href: "/review", label: "Réviser" },
 ];
 
 export function SiteNav() {
