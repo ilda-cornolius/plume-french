@@ -220,8 +220,9 @@ export async function requireConversationCaller(
 }
 
 /**
- * Anki connect: require a signed-in caller when hosted; rate-limit + lockout
- * by owner / browser cookie (never client IP headers).
+ * Anki connect: rate-limit + lockout by username / browser cookie / owner
+ * (never client IP headers). Public visitors may link their own AnkiWeb
+ * account; Google/Cursor sign-in is not required for this route.
  */
 export async function guardAnkiConnect(
   request: Request,
@@ -241,14 +242,6 @@ export async function guardAnkiConnect(
     const existing = await resolveOwnerNoMint(request);
     if (existing && isPaidOwner(existing)) {
       ownerKey = existing.ownerId;
-    } else if (isHosted()) {
-      return {
-        ok: false,
-        response: attachRateCookie(
-          unauthorized("Sign in to connect AnkiWeb."),
-          newCookie
-        ),
-      };
     }
   }
 

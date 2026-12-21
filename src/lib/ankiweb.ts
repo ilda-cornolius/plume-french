@@ -430,7 +430,18 @@ export async function ankiLogin(
   endpoint = DEFAULT_ENDPOINT
 ): Promise<AnkiAuth> {
   const client = new SyncClient({ hkey: "", endpoint });
-  const parsed = await client.json("hostKey", { u: username, p: password });
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = await client.json("hostKey", { u: username, p: password });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "";
+    // AnkiWeb returns HTTP 403 for a bad email/password pair.
+    // Avoid the word "password" here: the connect route redacts it.
+    if (/\b403\b/.test(message)) {
+      throw new Error("AnkiWeb email or login was incorrect.");
+    }
+    throw err;
+  }
   if (typeof parsed.key !== "string" || !parsed.key) {
     throw new Error("AnkiWeb login failed: no host key returned");
   }
