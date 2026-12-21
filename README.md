@@ -43,6 +43,7 @@ Until these are set, the nav shows “Google login off”; the rest of the app s
 - **Parler** — conversation chat (Gemini) with **server-side history** (Postgres on publish / PGlite locally)
 - **Cahier** — mixed French/English chat with rewrite, word help, saved history, next-topic prompts, and a new in-app deck from the conversation. AnkiWeb save uses the remembered deck. If the live site has no database, Cahier history and decks stay on the device.
 - **Hover → Anki** — hover (or tap) a word → pick an Anki deck, then save. The chosen deck name is remembered for later saves.
+- **Flash cards** — saved words are also reviewable in-app at `/cards` (French / English / pronunciation)
 - **EN under FR** — toggle English glosses under French words
 - **Pronunciation** — toggle English sound-alikes (e.g. bohn-ZHOOR) under words / hover
 - **Anki** — AnkiWeb connect / refresh / upload. Clicking a deck remembers it as the save target for later rewrite, word, and Cahier saves.
