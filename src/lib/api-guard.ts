@@ -17,6 +17,28 @@ import {
 } from "@/lib/rate-limit";
 
 const WINDOW_MS = 60_000;
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+
+function paidLlmAllowed(ownerId: string): boolean {
+  return (
+    rateLimitOk(`llm:${ownerId}`, 12, WINDOW_MS) &&
+    rateLimitOk(`llm:hour:${ownerId}`, 60, HOUR_MS) &&
+    rateLimitOk(`llm:day:${ownerId}`, 150, DAY_MS) &&
+    rateLimitOk("llm:global:hour", 200, HOUR_MS) &&
+    rateLimitOk("llm:global:day", 800, DAY_MS)
+  );
+}
+
+function localPracticeAllowed(subject: string, hadCookie: boolean): boolean {
+  if (!hadCookie && !rateLimitOk("local:nocookie", 20, WINDOW_MS)) {
+    return false;
+  }
+  return (
+    rateLimitOk(`local:${subject}`, 30, WINDOW_MS) &&
+    rateLimitOk("local:global", 180, WINDOW_MS)
+  );
+}
 
 function unauthorized(message = "Unauthorized"): NextResponse {
   return NextResponse.json(
@@ -75,7 +97,7 @@ export async function requirePaidApiCaller(
     if (!owner || !isPaidOwner(owner)) {
       return { ok: false, response: unauthorized("Sign in to continue.") };
     }
-    if (!rateLimitOk(`llm:${owner.ownerId}`, 40, WINDOW_MS)) {
+    if (!paidLlmAllowed(owner.ownerId)) {
       return { ok: false, response: tooMany() };
     }
     return { ok: true, owner };
@@ -84,7 +106,7 @@ export async function requirePaidApiCaller(
   // Google Auth.js session without Cursor identity header
   const existing = await resolveOwnerNoMint(request);
   if (existing && existing.ownerId.startsWith("google:")) {
-    if (!rateLimitOk(`llm:${existing.ownerId}`, 40, WINDOW_MS)) {
+    if (!paidLlmAllowed(existing.ownerId)) {
       return { ok: false, response: tooMany() };
     }
     return { ok: true, owner: existing };
@@ -112,8 +134,8 @@ export async function resolvePracticeCaller(
     return { paid: false, response: paid.response };
   }
 
-  const { subject, newCookie } = await browserRateSubject();
-  if (!rateLimitOk(`local:${subject}`, 30, WINDOW_MS)) {
+  const { subject, newCookie, hadCookie } = await browserRateSubject();
+  if (!localPracticeAllowed(subject, hadCookie)) {
     return {
       paid: false,
       response: attachRateCookie(tooMany(), newCookie),
@@ -134,7 +156,24 @@ export async function requireConversationCaller(
   | { ok: false; response: NextResponse }
 > {
   const max = opts.write ? 20 : 60;
-  const { subject, newCookie } = await browserRateSubject();
+  const { subject, newCookie, hadCookie } = await browserRateSubject();
+
+  if (!hadCookie) {
+    const nocookieMax = opts.write ? 40 : 90;
+    if (!rateLimitOk("conv:nocookie", nocookieMax, WINDOW_MS)) {
+      return {
+        ok: false,
+        response: attachRateCookie(tooMany(), newCookie),
+      };
+    }
+  }
+
+  if (!rateLimitOk(`conv:global:${opts.write ? "write" : "read"}`, opts.write ? 200 : 600, WINDOW_MS)) {
+    return {
+      ok: false,
+      response: attachRateCookie(tooMany(), newCookie),
+    };
+  }
 
   if (!rateLimitOk(`conv:rl:${subject}`, max, WINDOW_MS)) {
     return {
@@ -144,9 +183,10 @@ export async function requireConversationCaller(
   }
 
   // Mint only server-signed anonymous cookies so visitors cannot forge owner IDs.
+  // Cookieless requests share one mint bucket so dropping cookies cannot farm owners.
   const owner = await resolveOwner(request, {
     allowMint: true,
-    clientKey: subject,
+    clientKey: hadCookie ? subject : "nocookie",
   });
   if (!owner) {
     return {
@@ -184,21 +224,23 @@ export async function requireConversationCaller(
  * by owner / browser cookie (never client IP headers).
  */
 export async function guardAnkiConnect(
-  request: Request
+  request: Request,
+  username: string
 ): Promise<
-  | { ok: true; key: string; newRateCookie: string | null }
+  | { ok: true; keys: string[]; newRateCookie: string | null }
   | { ok: false; response: NextResponse }
 > {
   const identity = await getIdentity(request);
-  const { subject, newCookie } = await browserRateSubject();
+  const { subject, newCookie, hadCookie } = await browserRateSubject();
+  const userKey = hashSubject("anki-user", username.trim().toLowerCase());
 
-  let keyBase = subject;
+  let ownerKey: string | null = null;
   if (identity.verified) {
-    keyBase = `cursor:${identity.sub}`;
+    ownerKey = `cursor:${identity.sub}`;
   } else {
     const existing = await resolveOwnerNoMint(request);
     if (existing && isPaidOwner(existing)) {
-      keyBase = existing.ownerId;
+      ownerKey = existing.ownerId;
     } else if (isHosted()) {
       return {
         ok: false,
@@ -210,11 +252,16 @@ export async function guardAnkiConnect(
     }
   }
 
-  const failKey = `anki:connect:fail:${keyBase}`;
-  if (isLockedOut(failKey)) {
+  const failKeys = [
+    `anki:connect:fail:user:${userKey}`,
+    `anki:connect:fail:browser:${subject}`,
+    ...(ownerKey ? [`anki:connect:fail:owner:${ownerKey}`] : []),
+  ];
+  if (failKeys.some((key) => isLockedOut(key))) {
     return { ok: false, response: attachRateCookie(lockedOut(), newCookie) };
   }
-  if (!rateLimitOk(`anki:connect:rate:${keyBase}`, 5, 15 * 60_000)) {
+
+  if (!hadCookie && !rateLimitOk("anki:connect:nocookie", 6, 15 * 60_000)) {
     return {
       ok: false,
       response: attachRateCookie(
@@ -223,18 +270,34 @@ export async function guardAnkiConnect(
       ),
     };
   }
-  return { ok: true, key: failKey, newRateCookie: newCookie };
-}
-
-export function noteAnkiConnectFailure(key: string): NextResponse | null {
-  if (recordFailure(key, 5, 30 * 60_000)) {
-    return lockedOut();
+  if (
+    !rateLimitOk(`anki:connect:rate:user:${userKey}`, 5, 15 * 60_000) ||
+    !rateLimitOk(`anki:connect:rate:browser:${subject}`, 5, 15 * 60_000) ||
+    (ownerKey &&
+      !rateLimitOk(`anki:connect:rate:owner:${ownerKey}`, 5, 15 * 60_000)) ||
+    !rateLimitOk("anki:connect:rate:global", 20, 15 * 60_000)
+  ) {
+    return {
+      ok: false,
+      response: attachRateCookie(
+        tooMany("Too many login attempts."),
+        newCookie
+      ),
+    };
   }
-  return null;
+  return { ok: true, keys: failKeys, newRateCookie: newCookie };
 }
 
-export function noteAnkiConnectSuccess(key: string): void {
-  clearFailures(key);
+export function noteAnkiConnectFailure(keys: string[]): NextResponse | null {
+  let locked = false;
+  for (const key of keys) {
+    if (recordFailure(key, 5, 30 * 60_000)) locked = true;
+  }
+  return locked ? lockedOut() : null;
+}
+
+export function noteAnkiConnectSuccess(keys: string[]): void {
+  for (const key of keys) clearFailures(key);
 }
 
 /**
@@ -247,7 +310,13 @@ export async function guardAnkiHeavy(
   | { ok: true; newRateCookie: string | null }
   | { ok: false; response: NextResponse }
 > {
-  const { subject, newCookie } = await browserRateSubject();
+  const { subject, newCookie, hadCookie } = await browserRateSubject();
+  if (!hadCookie && !rateLimitOk(`anki:${kind}:nocookie`, 8, WINDOW_MS)) {
+    return {
+      ok: false,
+      response: attachRateCookie(tooMany(), newCookie),
+    };
+  }
   const base = sessionKey
     ? hashSubject(`anki:${kind}`, sessionKey)
     : `anki:${kind}:${subject}`;

@@ -26,29 +26,25 @@ export async function POST(req: Request) {
     const badType = requireJsonContentType(req);
     if (badType) return badType;
 
-    const gate = await guardAnkiConnect(req);
-    if (!gate.ok) return gate.response;
-
     const body = await readJsonBodyCapped(req, 4_096);
-    if (!body.ok) return attachRateCookie(body.response, gate.newRateCookie);
+    if (!body.ok) return body.response;
     const parsed = bodySchema.safeParse(body.json);
     if (!parsed.success) {
-      return attachRateCookie(
-        NextResponse.json(
-          { error: "Username and password required" },
-          { status: 400 }
-        ),
-        gate.newRateCookie
+      return NextResponse.json(
+        { error: "Username and password required" },
+        { status: 400 }
       );
     }
 
     const { username, password } = parsed.data;
+    const gate = await guardAnkiConnect(req, username);
+    if (!gate.ok) return gate.response;
     // Intentionally never log username/password or auth payloads
     let auth;
     try {
       auth = await ankiLogin(username, password);
     } catch (err) {
-      const locked = noteAnkiConnectFailure(gate.key);
+      const locked = noteAnkiConnectFailure(gate.keys);
       if (locked) return attachRateCookie(locked, gate.newRateCookie);
       const message =
         err instanceof Error ? err.message : "Could not connect to AnkiWeb";
@@ -66,7 +62,7 @@ export async function POST(req: Request) {
       // meta can fail on empty collections; hostKey success is enough to connect
     }
 
-    noteAnkiConnectSuccess(gate.key);
+    noteAnkiConnectSuccess(gate.keys);
 
     const session: StoredAnkiSession = {
       ...auth,

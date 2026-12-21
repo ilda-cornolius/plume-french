@@ -75,25 +75,30 @@ export function clearFailures(key: string): void {
 /**
  * Stable per-browser rate-limit subject from a server-signed httpOnly cookie.
  * Unsigned or forged values are ignored and replaced.
+ *
+ * `hadCookie` is false when the request omitted a valid cookie. Callers must
+ * also apply a shared no-cookie bucket: otherwise dropping cookies mints a
+ * brand-new subject on every request and bypasses per-browser limits.
  */
 export async function browserRateSubject(): Promise<{
   subject: string;
   newCookie: string | null;
+  hadCookie: boolean;
 }> {
   const jar = await cookies();
   const existing = readSignedUuidCookie(jar.get(RATE_COOKIE)?.value);
   if (existing) {
-    return { subject: `rl:${existing}`, newCookie: null };
+    return { subject: `rl:${existing}`, newCookie: null, hadCookie: true };
   }
   if (!canSignCookies()) {
-    return { subject: "rl:unsigned", newCookie: null };
+    return { subject: "rl:unsigned", newCookie: null, hadCookie: false };
   }
   const minted = crypto.randomUUID();
   const signed = signUuidCookie(minted);
   if (!signed) {
-    return { subject: "rl:unsigned", newCookie: null };
+    return { subject: "rl:unsigned", newCookie: null, hadCookie: false };
   }
-  return { subject: `rl:${minted}`, newCookie: signed };
+  return { subject: `rl:${minted}`, newCookie: signed, hadCookie: false };
 }
 
 export function rateCookieOptions() {

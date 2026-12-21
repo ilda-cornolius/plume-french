@@ -25,6 +25,8 @@ export type ResolveOwnerOptions = {
 };
 
 const MINT_MAX_PER_HOUR = 3;
+const MINT_MAX_NOCOOKIE_PER_HOUR = 120;
+const MINT_MAX_GLOBAL_PER_HOUR = 400;
 
 /**
  * Resolve who owns conversation data without minting a new anon cookie.
@@ -96,8 +98,14 @@ export async function resolveOwner(
   if (!allowMint) return null;
   if (!canSignCookies()) return null;
 
-  const mintKey = `owner:mint:${opts.clientKey || "unknown"}`;
-  if (!rateLimitOk(mintKey, MINT_MAX_PER_HOUR, 60 * 60_000)) {
+  const clientKey = opts.clientKey || "unknown";
+  const mintKey = `owner:mint:${clientKey}`;
+  const perClientMax =
+    clientKey === "nocookie" ? MINT_MAX_NOCOOKIE_PER_HOUR : MINT_MAX_PER_HOUR;
+  if (!rateLimitOk(mintKey, perClientMax, 60 * 60_000)) {
+    return null;
+  }
+  if (!rateLimitOk("owner:mint:global", MINT_MAX_GLOBAL_PER_HOUR, 60 * 60_000)) {
     return null;
   }
 
