@@ -8,6 +8,7 @@ function cookieSecret(): string | null {
     process.env.PLUME_SESSION_SECRET?.trim() ||
     process.env.AUTH_SECRET?.trim() ||
     process.env.SESSION_SECRET?.trim() ||
+    process.env.CURSOR_APP_ID?.trim() ||
     "";
   return raw || null;
 }

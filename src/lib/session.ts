@@ -4,12 +4,16 @@ import type { AnkiAuth } from "./ankiweb";
 const COOKIE_NAME = "plume_anki_session";
 
 function secretKey(): Buffer | null {
+  // Prefer an explicit session secret; fall back to Auth.js secret or the
+  // hosted app id so public Anki connect works without a separate bind.
   const raw =
     process.env.PLUME_SESSION_SECRET?.trim() ||
     process.env.SESSION_SECRET?.trim() ||
+    process.env.AUTH_SECRET?.trim() ||
+    process.env.CURSOR_APP_ID?.trim() ||
     "";
   if (!raw) return null;
-  return createHash("sha256").update(raw).digest();
+  return createHash("sha256").update(`plume-anki:${raw}`).digest();
 }
 
 export function encryptSession(payload: object): string {
