@@ -5,7 +5,17 @@ const url = process.env.DATABASE_URL?.trim() ?? "";
 const files = (await readdir("migrations").catch(() => []))
   .filter((f) => f.endsWith(".sql"))
   .sort();
-if (url === "" || files.length === 0) {
+if (url === "") {
+  if (process.env.VERCEL?.trim()) {
+    console.warn(
+      "migrate: DATABASE_URL is unset on Vercel; conversation tables were not applied"
+    );
+  } else {
+    console.log("migrate: nothing to do");
+  }
+  process.exit(0);
+}
+if (files.length === 0) {
   console.log("migrate: nothing to do");
   process.exit(0);
 }

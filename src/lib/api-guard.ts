@@ -62,7 +62,9 @@ function lockedOut(): NextResponse {
 }
 
 export function isHosted(): boolean {
-  return Boolean(process.env.CURSOR_APP_ID?.trim());
+  return Boolean(
+    process.env.CURSOR_APP_ID?.trim() || process.env.VERCEL?.trim()
+  );
 }
 
 function isPaidOwner(owner: OwnerResolution): boolean {

@@ -11,6 +11,20 @@ export const googleConfigured = Boolean(googleId && googleSecret);
 const authSecret =
   process.env.AUTH_SECRET?.trim() || process.env.NEXTAUTH_SECRET?.trim() || "";
 
+// Auth.js reads AUTH_URL. On Vercel, fall back to the deployment host when unset.
+if (!process.env.AUTH_URL?.trim()) {
+  const vercelHost = (
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.VERCEL_URL ||
+    ""
+  )
+    .trim()
+    .replace(/^https?:\/\//, "");
+  if (vercelHost) {
+    process.env.AUTH_URL = `https://${vercelHost}`;
+  }
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: googleConfigured
     ? [

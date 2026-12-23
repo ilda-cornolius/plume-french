@@ -73,10 +73,31 @@ On Android Chrome (HTTPS or localhost):
 
 This app is deploy-ready (`npm run build`). Cursor `publish-app` must run from a **repository-linked** cloud agent on `ilda-cornolius/plume-french`. Bind secrets there: `GEMINI_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `AUTH_SECRET`, `AUTH_URL`, `PLUME_SESSION_SECRET`.
 
+## Vercel
+
+Import `ilda-cornolius/plume-french` in Vercel (Hobby is enough for a personal, non-commercial project). Framework: Next.js. Build command: `npm run build`. Do not change the Grok Build publish path.
+
+Set these environment variables in the Vercel project (values stay in Vercel, never in git):
+
+| Name | Required | Purpose |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | Yes for Gemini | Google AI Studio key |
+| `AUTH_SECRET` | Yes | Auth.js sessions; also signs browser cookies if `PLUME_SESSION_SECRET` is unset |
+| `PLUME_SESSION_SECRET` | Yes | Encrypts the AnkiWeb session cookie |
+| `DATABASE_URL` | Yes | Hosted Postgres. Vercel will not keep in-memory PGlite |
+| `DATABASE_URL_UNPOOLED` | If the provider uses a pooler | Direct URL for `scripts/migrate.mjs` |
+| `AUTH_URL` | After the public URL is known | Site origin, e.g. `https://lune.global` |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | For Google login | Redirect: `{AUTH_URL}/api/auth/callback/google` |
+
+Use a free Postgres such as Neon Free. Keep `sslmode=require` in the connection string. After adding `DATABASE_URL`, redeploy so the build can run migrations.
+
+Custom domain `lune.global`: add it under the Vercel project **Settings → Domains**, then paste the DNS records Vercel shows into Namecheap. Apex domains use the A record Vercel displays; do not reuse another project’s IP. Turn off Namecheap URL forwarding first, or visitors will keep being redirected.
+
 ## Conversations DB
 
 - `cursor-app.json` + `migrations/001_conversations.sql` → hosted Postgres (`DATABASE_URL`)
 - Local/dev: in-memory PGlite (no setup). Build runs `node scripts/migrate.mjs` when `DATABASE_URL` is set.
+- Vercel: `DATABASE_URL` is required for conversation storage.
 
 ## Stack
 
