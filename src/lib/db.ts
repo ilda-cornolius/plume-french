@@ -2,17 +2,31 @@ import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 
-const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 let pool: pg.Pool | undefined;
 let local: Promise<PGlite> | undefined;
+
+function databaseUrl(): string {
+  return process.env.DATABASE_URL?.trim() ?? "";
+}
+
+/** Vercel functions do not keep in-memory PGlite across invocations. */
+function requiresHostedPostgres(): boolean {
+  return Boolean(process.env.VERCEL?.trim());
+}
 
 export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = []
 ): Promise<T[]> {
-  if (databaseUrl !== "") {
-    pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
+  const url = databaseUrl();
+  if (url !== "") {
+    pool ??= new pg.Pool({ connectionString: url, max: 5 });
     return (await pool.query(text, params)).rows as T[];
+  }
+  if (requiresHostedPostgres()) {
+    throw new Error(
+      "DATABASE_URL is required on Vercel so conversations persist."
+    );
   }
   local ??= startLocal().catch((error: unknown) => {
     local = undefined;
