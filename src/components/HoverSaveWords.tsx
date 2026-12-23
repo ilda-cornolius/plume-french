@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { normalizeSay } from "@/lib/fr-gloss";
 
 type WordInfo = { en: string; ipa: string };
@@ -371,76 +372,79 @@ export function HoverSaveWords({
         )
       )}
 
-      {active && (
-        <div
-          role="dialog"
-          aria-label={`Save ${active.word} to Anki`}
-          className={`pointer-events-auto fixed z-[70] max-w-[min(18rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow ${
-            active.place === "above" ? "-translate-y-full" : ""
-          }`}
-          style={{
-            left: Math.min(
-              Math.max(active.x, 88),
-              (typeof window !== "undefined" ? window.innerWidth : 400) - 88
-            ),
-            top:
-              active.place === "above"
-                ? Math.max(active.y - 8, 56)
-                : active.y,
-          }}
-          onMouseEnter={clearHide}
-          onMouseLeave={scheduleHide}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <div className="relative mb-0.5 flex items-start justify-center">
-            <p className="text-center text-sm font-semibold text-paper">
-              {active.word}
-            </p>
+      {active &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-label={`Save ${active.word} to Anki`}
+            className={`pointer-events-auto fixed z-[200] max-w-[min(18rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow ${
+              active.place === "above" ? "-translate-y-full" : ""
+            }`}
+            style={{
+              left: Math.min(
+                Math.max(active.x, 88),
+                (typeof window !== "undefined" ? window.innerWidth : 400) - 88
+              ),
+              top:
+                active.place === "above"
+                  ? Math.max(active.y - 8, 56)
+                  : active.y,
+            }}
+            onMouseEnter={clearHide}
+            onMouseLeave={scheduleHide}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="relative mb-0.5 flex items-start justify-center">
+              <p className="text-center text-sm font-semibold text-paper">
+                {active.word}
+              </p>
+              <button
+                type="button"
+                aria-label="Close"
+                className="absolute -right-1 -top-1 min-h-8 min-w-8 rounded-full text-mist/60 hover:text-paper"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setActive(null);
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <div className="mb-1.5 mt-1 space-y-0.5 text-center">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-mist/50">
+                Meaning
+              </p>
+              <p className="text-xs text-mist">
+                {active.en && active.en !== "…"
+                  ? active.en
+                  : infoOf(active.word).en || "…"}
+              </p>
+              <p className="pt-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50">
+                Pronunciation
+              </p>
+              <p className="text-[11px] italic text-citrus/90">
+                {active.ipa || infoOf(active.word).ipa || "…"}
+              </p>
+            </div>
             <button
               type="button"
-              aria-label="Close"
-              className="absolute -right-1 -top-1 min-h-8 min-w-8 rounded-full text-mist/60 hover:text-paper"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setActive(null);
-              }}
+              disabled={busy}
+              onClick={() =>
+                saveWord(
+                  active.word,
+                  active.en || infoOf(active.word).en,
+                  active.ipa || infoOf(active.word).ipa
+                )
+              }
+              className="min-h-10 w-full whitespace-nowrap rounded-full bg-citrus px-3 py-2 text-xs font-semibold text-ink hover:bg-citrus-dim disabled:opacity-50"
             >
-              ×
+              {busy ? "Saving…" : "Save to Anki · Appris"}
             </button>
-          </div>
-          <div className="mb-1.5 mt-1 space-y-0.5 text-center">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-mist/50">
-              Meaning
-            </p>
-            <p className="text-xs text-mist">
-              {active.en && active.en !== "…"
-                ? active.en
-                : infoOf(active.word).en || "…"}
-            </p>
-            <p className="pt-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50">
-              Pronunciation
-            </p>
-            <p className="text-[11px] italic text-citrus/90">
-              {active.ipa || infoOf(active.word).ipa || "…"}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              saveWord(
-                active.word,
-                active.en || infoOf(active.word).en,
-                active.ipa || infoOf(active.word).ipa
-              )
-            }
-            className="min-h-10 w-full whitespace-nowrap rounded-full bg-citrus px-3 py-2 text-xs font-semibold text-ink hover:bg-citrus-dim disabled:opacity-50"
-          >
-            {busy ? "Saving…" : "Save to Anki · Appris"}
-          </button>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {flash && (
         <span className="mt-2 block text-xs text-mist/80" role="status">
