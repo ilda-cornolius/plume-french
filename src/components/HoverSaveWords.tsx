@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { normalizeSay } from "@/lib/fr-gloss";
 
@@ -46,6 +46,36 @@ function isSaveableWord(w: string): boolean {
   if (clean.length < 2) return false;
   if (/^\d+$/.test(clean)) return false;
   return true;
+}
+
+const CARD_EST_W = 192;
+const CARD_EST_H = 240;
+const CARD_GAP = 8;
+const CARD_MARGIN = 12;
+
+/** Keep the hover card fully in the viewport, preferring the side with room. */
+function computeCardPosition(
+  anchor: DOMRect,
+  cardW: number,
+  cardH: number
+): { left: number; top: number } {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const spaceAbove = anchor.top - CARD_MARGIN;
+  const spaceBelow = vh - anchor.bottom - CARD_MARGIN;
+  const fitsAbove = spaceAbove >= cardH + CARD_GAP;
+  const fitsBelow = spaceBelow >= cardH + CARD_GAP;
+  // Prefer above the word so the card stays clear of vocabulary boxes below.
+  const placeAbove = fitsAbove || (!fitsBelow && spaceAbove >= spaceBelow);
+  let top = placeAbove
+    ? anchor.top - CARD_GAP - cardH
+    : anchor.bottom + CARD_GAP;
+  const maxTop = Math.max(CARD_MARGIN, vh - cardH - CARD_MARGIN);
+  top = Math.min(Math.max(CARD_MARGIN, top), maxTop);
+  let left = anchor.left + anchor.width / 2 - cardW / 2;
+  const maxLeft = Math.max(CARD_MARGIN, vw - cardW - CARD_MARGIN);
+  left = Math.min(Math.max(CARD_MARGIN, left), maxLeft);
+  return { left, top };
 }
 
 /** Bump when gloss/pronunciation format changes so stale cache is dropped. */
@@ -138,15 +168,17 @@ export function HoverSaveWords({
     word: string;
     en: string;
     ipa: string;
-    x: number;
-    y: number;
-    place: "above" | "below";
   } | null>(null);
+  const [coords, setCoords] = useState<{ left: number; top: number } | null>(
+    null
+  );
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [infos, setInfos] = useState<Record<string, WordInfo>>({});
   const [loading, setLoading] = useState(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const anchorEl = useRef<HTMLElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   const tokens = tokenizeForHover(text);
   const words = tokens
@@ -219,22 +251,49 @@ export function HoverSaveWords({
     };
   }, [active]);
 
+  const repositionCard = useCallback(() => {
+    const el = anchorEl.current;
+    if (!el || typeof window === "undefined") return;
+    const rect = el.getBoundingClientRect();
+    const card = cardRef.current;
+    setCoords(
+      computeCardPosition(
+        rect,
+        card?.offsetWidth || CARD_EST_W,
+        card?.offsetHeight || CARD_EST_H
+      )
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!active) {
+      setCoords(null);
+      return;
+    }
+    repositionCard();
+  }, [active, repositionCard]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onMove = () => repositionCard();
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
+    return () => {
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
+    };
+  }, [active, repositionCard]);
+
   const openWord = async (word: string, el: HTMLElement) => {
     clearHide();
-    const rect = el.getBoundingClientRect();
-    const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-    // Prefer above when near the chat composer / bottom of the screen
-    const place: "above" | "below" =
-      rect.top < 120 && rect.bottom <= vh - 200 ? "below" : "above";
+    anchorEl.current = el;
     let info = infoOf(word);
     setActive({
       word,
       en: info.en || "…",
       ipa: info.ipa || "",
-      x: rect.left + rect.width / 2,
-      y: place === "above" ? Math.max(rect.top, 48) : rect.bottom + 8,
-      place,
     });
+    repositionCard();
 
     // Hover card always needs meaning + pronunciation (toggles only control under-word lines)
     try {
@@ -247,7 +306,6 @@ export function HoverSaveWords({
               ...cur,
               en: info.en || cur.en || "…",
               ipa: info.ipa || cur.ipa || "",
-              place: cur.place,
             }
           : cur
       );
@@ -376,20 +434,15 @@ export function HoverSaveWords({
         typeof document !== "undefined" &&
         createPortal(
           <div
+            ref={cardRef}
             role="dialog"
             aria-label={`Save ${active.word} to Anki`}
-            className={`pointer-events-auto fixed z-[200] max-w-[min(18rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow ${
-              active.place === "above" ? "-translate-y-full" : ""
-            }`}
+            className="pointer-events-auto fixed z-[400] max-w-[min(18rem,calc(100vw-1.5rem))] rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow"
             style={{
-              left: Math.min(
-                Math.max(active.x, 88),
-                (typeof window !== "undefined" ? window.innerWidth : 400) - 88
-              ),
-              top:
-                active.place === "above"
-                  ? Math.max(active.y - 8, 56)
-                  : active.y,
+              left: coords?.left ?? 0,
+              top: coords?.top ?? 0,
+              zIndex: 400,
+              visibility: coords ? "visible" : "hidden",
             }}
             onMouseEnter={clearHide}
             onMouseLeave={scheduleHide}
