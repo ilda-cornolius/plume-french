@@ -121,15 +121,28 @@ export function ChatPractice() {
   }, [conversationId]);
 
   useEffect(() => {
-    fetch("/api/chat")
-      .then((r) => r.json())
-      .then((d) => {
-        setProvider(d.active || "local");
-        if (!d.configured) {
-          setHint(
-            "GEMINI_API_KEY not set — local chat lines only. Add a free key from Google AI Studio."
-          );
+    Promise.all([
+      fetch("/api/chat", { credentials: "include" }).then((r) => r.json()),
+      fetch("/api/auth/status", { credentials: "include" }).then((r) => r.json()),
+    ])
+      .then(([chat, auth]) => {
+        const hostReady = Boolean(chat.configured);
+        const signedIn = Boolean(auth.signedIn);
+        if (hostReady && signedIn) {
+          setProvider(chat.active || "gemini");
+          setHint(null);
+          return;
         }
+        setProvider("local");
+        if (hostReady) {
+          setHint(
+            "Sign in for Gemini conversation. Local replies still follow what you write."
+          );
+          return;
+        }
+        setHint(
+          "Gemini is not available here — local replies still follow what you write."
+        );
       })
       .catch(() => setProvider("local"));
   }, []);
@@ -288,6 +301,7 @@ export function ChatPractice() {
       try {
         const res = await fetch("/api/chat", {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             messages: next.map((m) => ({
@@ -306,6 +320,7 @@ export function ChatPractice() {
         if (id) schedulePersist(id, withReply);
         if (data.provider) setProvider(data.provider);
         if (data.message) setHint(data.message);
+        else if (data.provider && data.provider !== "local") setHint(null);
       } catch {
         const fail: Msg[] = [
           ...next,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { attachRateCookie, resolvePracticeCaller } from "@/lib/api-guard";
+import { LOCAL_CHAT_MODEL, localChatReply } from "@/lib/local-chat";
 import { chatCompletion, getProviderStatus } from "@/lib/llm";
 
 const messageSchema = z.object({
@@ -17,17 +18,32 @@ const SYSTEM = `You are Plume, a friendly French conversation partner for learne
 - If they mix English, gently reply in correct French and include a brief English gloss in parentheses when helpful.
 - Light corrections: if they make a clear mistake, show the fixed form once in italics-style quotes, then continue the chat.
 - Stay warm and encouraging. Ask one follow-up question to keep the conversation going.
+- Answer the learner's last message. Do not ignore what they just said.
 - Topics: daily life, travel, food, hobbies, feelings — nothing medical/legal/dangerous.`;
-
-const LOCAL_REPLIES = [
-  "Bonjour ! Comment ça va aujourd'hui ? (How are you today?)",
-  "Très bien ! Qu'est-ce que tu aimes faire le week-end ?",
-  "Moi, j'adore parler français avec toi. Tu veux un café ?",
-  "Super ! Dis-moi : tu préfères la ville ou la campagne ?",
-];
 
 export async function GET() {
   return NextResponse.json(getProviderStatus());
+}
+
+function localFallbackResponse(
+  messages: { role: "user" | "assistant"; content: string }[],
+  opts: {
+    paid: boolean;
+    configured: boolean;
+    newRateCookie: string | null;
+  }
+) {
+  const local = localChatReply(messages);
+  const res = NextResponse.json({
+    reply: local.reply,
+    provider: "local",
+    model: local.model || LOCAL_CHAT_MODEL,
+    configured: opts.paid && opts.configured,
+    message: opts.paid
+      ? "No Gemini/Groq/OpenAI reply available — using local conversation that follows your last message."
+      : "Using on-device conversation. Sign in for Gemini chat practice.",
+  });
+  return attachRateCookie(res, opts.newRateCookie);
 }
 
 export async function POST(req: Request) {
@@ -54,7 +70,7 @@ export async function POST(req: Request) {
         { temperature: 0.7 }
       );
 
-      if (llm) {
+      if (llm?.content.trim()) {
         return NextResponse.json({
           reply: llm.content.trim(),
           provider: llm.provider,
@@ -64,21 +80,11 @@ export async function POST(req: Request) {
       }
     }
 
-    // Local fallback — scripted friendly French so chat still works offline
-    const lastUser =
-      [...parsed.data.messages].reverse().find((m) => m.role === "user")
-        ?.content || "";
-    const idx = Math.abs(lastUser.length) % LOCAL_REPLIES.length;
-    const res = NextResponse.json({
-      reply: LOCAL_REPLIES[idx],
-      provider: "local",
-      model: "plume-local-chat",
-      configured: gate.paid && status.configured,
-      message: gate.paid
-        ? "No Gemini/Groq/OpenAI key configured — using local chat lines. Set GEMINI_API_KEY for real conversation practice."
-        : "Using on-device chat lines. Sign in for Gemini conversation practice.",
+    return localFallbackResponse(parsed.data.messages, {
+      paid: gate.paid,
+      configured: status.configured,
+      newRateCookie: gate.newRateCookie,
     });
-    return attachRateCookie(res, gate.newRateCookie);
   } catch {
     return NextResponse.json({ error: "Chat failed" }, { status: 500 });
   }
