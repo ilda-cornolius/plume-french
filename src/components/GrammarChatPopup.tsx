@@ -71,10 +71,15 @@ export function GrammarChatPopup({
     setError(null);
     startTransition(async () => {
       try {
-        const res = await fetch("/api/chat", {
+        const res = await fetch("/api/grammar-chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: first }),
+          body: JSON.stringify({
+            notes,
+            original,
+            corrected,
+            messages: first,
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Chat failed");
@@ -120,10 +125,15 @@ export function GrammarChatPopup({
     setError(null);
     startTransition(async () => {
       try {
-        const res = await fetch("/api/chat", {
+        const res = await fetch("/api/grammar-chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: next }),
+          body: JSON.stringify({
+            notes,
+            original,
+            corrected,
+            messages: next,
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Chat failed");
