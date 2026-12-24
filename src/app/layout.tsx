@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Syne, Figtree } from "next/font/google";
 import "./globals.css";
 import { SiteNav } from "@/components/SiteNav";
+import { SiteFooter } from "@/components/SiteFooter";
 import { Providers } from "@/components/Providers";
 import { PwaRegister } from "@/components/PwaRegister";
 
@@ -58,6 +59,7 @@ export default function RootLayout({
             <div className="relative z-10">
               <SiteNav />
               {children}
+              <SiteFooter />
             </div>
           </div>
           <PwaRegister />
