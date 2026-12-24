@@ -30,6 +30,16 @@ function paidLlmAllowed(ownerId: string): boolean {
   );
 }
 
+/** Consume one paid-model slot. Call only when a Gemini/Groq/OpenAI request will run. */
+export function consumePaidLlmQuota(ownerId: string): boolean {
+  return paidLlmAllowed(ownerId);
+}
+
+/** Bound on-device replies for a signed-in caller after the paid model is unavailable. */
+export function consumePaidLocalQuota(ownerId: string): boolean {
+  return localPracticeAllowed(`paid:${ownerId}`, true);
+}
+
 function localPracticeAllowed(subject: string, hadCookie: boolean): boolean {
   if (!hadCookie && !rateLimitOk("local:nocookie", 20, WINDOW_MS)) {
     return false;
@@ -84,8 +94,9 @@ function attachRateCookie(
 }
 
 /**
- * Paid LLM routes: never accept anonymous owners.
+ * Paid LLM identity: never accept anonymous owners.
  * Require verified Cursor identity or a Google session.
+ * Quota is consumed later, only when a paid model call actually runs.
  */
 export async function requirePaidApiCaller(
   request: Request
@@ -99,18 +110,12 @@ export async function requirePaidApiCaller(
     if (!owner || !isPaidOwner(owner)) {
       return { ok: false, response: unauthorized("Sign in to continue.") };
     }
-    if (!paidLlmAllowed(owner.ownerId)) {
-      return { ok: false, response: tooMany() };
-    }
     return { ok: true, owner };
   }
 
   // Google Auth.js session without Cursor identity header
   const existing = await resolveOwnerNoMint(request);
   if (existing && existing.ownerId.startsWith("google:")) {
-    if (!paidLlmAllowed(existing.ownerId)) {
-      return { ok: false, response: tooMany() };
-    }
     return { ok: true, owner: existing };
   }
 
@@ -118,8 +123,9 @@ export async function requirePaidApiCaller(
 }
 
 /**
- * Same paid gate, but unsigned public visitors may still use on-device
+ * Same paid identity gate, but unsigned public visitors may still use on-device
  * fallbacks (local rewrite / gloss / chat). Gemini stays signed-in only.
+ * Identifying a signed-in caller does not spend paid-model quota.
  */
 export async function resolvePracticeCaller(
   request: Request
@@ -131,9 +137,6 @@ export async function resolvePracticeCaller(
   const paid = await requirePaidApiCaller(request);
   if (paid.ok) {
     return { paid: true, owner: paid.owner, newRateCookie: null };
-  }
-  if (paid.response.status === 429) {
-    return { paid: false, response: paid.response };
   }
 
   const { subject, newCookie, hadCookie } = await browserRateSubject();

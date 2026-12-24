@@ -1,7 +1,7 @@
 /**
  * On-device French conversation replies for Parler.
  * Used when the caller cannot use Gemini, or when the model is unavailable.
- * Replies follow the learner's last message instead of canned length buckets.
+ * Replies follow the learner's last message. Optional corrections stay separate.
  */
 
 import { localAiRewrite } from "@/lib/ai-rewrite";
@@ -9,6 +9,18 @@ import { localAiRewrite } from "@/lib/ai-rewrite";
 export type ChatTurn = {
   role: "user" | "assistant";
   content: string;
+};
+
+export type ChatCorrection = {
+  original: string;
+  suggested: string;
+  explanation: string;
+};
+
+export type LocalChatResult = {
+  reply: string;
+  model: string;
+  correction: ChatCorrection | null;
 };
 
 const MODEL = "plume-local-chat";
@@ -58,9 +70,20 @@ function rewriteLooksUsable(original: string, corrected: string): boolean {
   );
 }
 
-function withCorrection(original: string, corrected: string, reply: string): string {
-  if (!rewriteLooksUsable(original, corrected)) return reply;
-  return `On peut dire : « ${corrected} » ${reply}`;
+function correctionFor(
+  original: string,
+  corrected: string,
+  issues: { explanation: string }[]
+): ChatCorrection | null {
+  if (!rewriteLooksUsable(original, corrected)) return null;
+  const explanation =
+    issues.find((i) => i.explanation.trim())?.explanation.trim() ||
+    "A more natural French version of what you wrote.";
+  return {
+    original,
+    suggested: corrected,
+    explanation,
+  };
 }
 
 function echoText(original: string, said: string): string {
@@ -85,77 +108,87 @@ function topicReply(blob: string): string | null {
 
   const pizza = has(
     blob,
-    words("pizza|pâtes|pates|restaurant|manger|eat|faim|hungry|nourriture|food|pain|bread")
+    words(
+      "pizza|pâtes|pates|restaurant|manger|eat|faim|hungry|nourriture|food|pain|bread"
+    )
   );
-  const travel = has(blob, words("paris|voyage|travel|train|avion|vacances|holiday|trip"));
+  const travel = has(
+    blob,
+    words("paris|voyage|travel|train|avion|vacances|holiday|trip")
+  );
   if (pizza && travel) {
-    return `Pizza et voyage${when} — joli programme ! Tu préfères parler de nourriture ou de partir quelque part ?`;
+    return `Pizza et voyage${when}, ça me plaît ! Tu veux d'abord parler de nourriture, ou du voyage ?`;
   }
   if (has(blob, words("magasin|store|shop|boutique|marché|market"))) {
-    return `Tu parles d'aller au magasin${company}${when}. Qu'est-ce que tu veux acheter ?`;
+    return `Ah, le magasin${company}${when} ! Tu cherches quelque chose en particulier ?`;
   }
   if (has(blob, words("café|cafe|coffee"))) {
-    return `Un café, bonne idée${when ? `,${when}` : ""} ! Tu le prends comment, avec du lait ou nature ?`;
+    return `Un café${when ? `,${when}` : ""}, bonne idée. Tu le prends comment : avec du lait, ou nature ?`;
   }
   if (pizza) {
-    return `Mmm, la nourriture${when} ! C'est quoi ton plat préféré ?`;
+    return `Mmm${when} ! Tu manges souvent ça, ou c'est pour une occasion ?`;
   }
   if (travel) {
-    return `Un voyage${when}, ça donne envie ! Tu veux aller où, et avec qui ?`;
+    return `Un voyage${when}, j'adore. Tu pars où, et avec qui ?`;
   }
-  if (has(blob, words("école|ecole|school|étudier|etudier|study|apprendre|learn"))) {
-    return `Les études${when} — tu apprends quoi en ce moment ?`;
+  if (
+    has(blob, words("école|ecole|school|étudier|etudier|study|apprendre|learn"))
+  ) {
+    return `Les études${when}… tu travailles sur quoi en ce moment ?`;
   }
   if (has(blob, words("travail|work|job|bureau|office"))) {
-    return `Le travail${when}… ta journée s'est bien passée ?`;
+    return `Le travail${when}. Ta journée s'est bien passée, ou c'était long ?`;
   }
   if (has(blob, words("week-end|weekend"))) {
-    return `Le week-end approche. Tu as des projets${company} ?`;
+    return `Le week-end arrive. Tu as déjà une idée${company} ?`;
   }
   if (has(blob, words("fatigué|fatiguee|fatiguée|tired"))) {
-    return `Tu es fatigué(e) ? Repose-toi un peu. Qu'est-ce qui t'a fatigué aujourd'hui ?`;
+    return `Tu as l'air fatigué(e). Qu'est-ce qui t'a pris le plus d'énergie aujourd'hui ?`;
   }
   if (has(blob, words("heureux|heureuse|happy|content|contente"))) {
-    return `Ça fait plaisir ! Pourquoi tu es content(e) aujourd'hui ?`;
+    return `Ça fait plaisir à entendre. Qu'est-ce qui t'a rendu content(e) ?`;
   }
   if (has(blob, words("triste|sad"))) {
-    return `Je suis désolé. Tu veux me raconter ce qui ne va pas ?`;
+    return `Je suis désolé. Tu veux me raconter un peu ce qui ne va pas ?`;
   }
-  if (has(blob, words("film|cinéma|cinema|musique|music|livre|book|sport|foot|football"))) {
-    return `Intéressant ! Tu fais ça souvent ? Raconte-moi un peu plus.`;
+  if (
+    has(blob, words("film|cinéma|cinema|musique|music|livre|book|sport|foot|football"))
+  ) {
+    return `Ah oui ? Tu fais ça souvent ? Raconte-moi un peu plus.`;
   }
   return null;
+}
+
+function result(
+  reply: string,
+  correction: ChatCorrection | null
+): LocalChatResult {
+  return { reply, model: MODEL, correction };
 }
 
 /**
  * Reply to the latest learner turn in simple French, with a follow-up question.
  */
-export function localChatReply(messages: ChatTurn[]): {
-  reply: string;
-  model: string;
-} {
+export function localChatReply(messages: ChatTurn[]): LocalChatResult {
   const original = lastUserText(messages);
   if (!original) {
-    return {
-      reply: "Je t'écoute. Écris-moi une phrase, même mélangée, et on continue.",
-      model: MODEL,
-    };
+    return result(
+      "Je t'écoute. Écris-moi une phrase, même mélangée, et on continue.",
+      null
+    );
   }
 
   const rewrite = localAiRewrite(original);
   const said = rewrite.corrected.trim() || original;
   const blob = blobOf(original, said);
   const prior = previousUserText(messages);
+  const correction = correctionFor(original, said, rewrite.issues);
 
   if (has(blob, words("au revoir|bye|goodbye|à bientôt|a bientot|bonne nuit"))) {
-    return {
-      reply: withCorrection(
-        original,
-        said,
-        "Au revoir ! À bientôt pour continuer en français."
-      ),
-      model: MODEL,
-    };
+    return result(
+      "Au revoir ! Reviens quand tu veux, on continuera en français.",
+      correction
+    );
   }
 
   if (
@@ -167,48 +200,40 @@ export function localChatReply(messages: ChatTurn[]): {
     ) ||
     /je ne comprends pas/i.test(original)
   ) {
-    return {
-      reply:
-        "Pas de souci. Écris une phrase simple, en français ou mélangée, et je continue avec toi. Qu'est-ce que tu veux dire ?",
-      model: MODEL,
-    };
+    return result(
+      "Pas de souci. Écris une phrase simple, en français ou mélangée, et je continue avec toi. Qu'est-ce que tu veux dire ?",
+      correction
+    );
   }
 
   if (
     /^(bonjour|salut|hello|hi|hey|coucou|bonsoir)\b/i.test(original) ||
     has(blob, words("comment ça va|comment ca va|ça va|ca va|how are you"))
   ) {
-    return {
-      reply: withCorrection(
-        original,
-        said,
-        "Bonjour ! Je vais bien, merci. Et toi, comment ça va aujourd'hui ?"
-      ),
-      model: MODEL,
-    };
+    return result(
+      "Salut ! Moi ça va bien, merci. Et toi, ta journée se passe comment ?",
+      correction
+    );
   }
 
   if (/^(oui|ouais|yes|ok|okay|d'accord|dac)\.?$/i.test(original) && prior) {
     const priorSaid = localAiRewrite(prior).corrected || prior;
     const follow =
       topicReply(blobOf(prior, priorSaid)) ||
-      `D'accord. On continue : ${quote(echoText(prior, priorSaid))} Qu'est-ce que tu en penses ?`;
-    return { reply: follow, model: MODEL };
+      `D'accord. On continue sur « ${quote(echoText(prior, priorSaid))} ». Qu'est-ce que tu en penses ?`;
+    return result(follow, null);
   }
 
   if (/^(non|no|nope)\.?$/i.test(original)) {
-    return {
-      reply: "D'accord, pas de problème. De quoi tu as envie de parler alors ?",
-      model: MODEL,
-    };
+    return result(
+      "D'accord, pas de problème. De quoi tu as envie de parler alors ?",
+      null
+    );
   }
 
   const topical = topicReply(blob);
   if (topical) {
-    return {
-      reply: withCorrection(original, said, topical),
-      model: MODEL,
-    };
+    return result(topical, correction);
   }
 
   if (
@@ -217,27 +242,23 @@ export function localChatReply(messages: ChatTurn[]): {
       original
     )
   ) {
-    return {
-      reply: withCorrection(
-        original,
-        said,
-        `Bonne question sur « ${quote(echoText(original, said))} ». Qu'est-ce que tu en penses, toi ?`
-      ),
-      model: MODEL,
-    };
+    return result(
+      `Bonne question. Tu parles de « ${quote(echoText(original, said))} ». Qu'est-ce que tu en penses, toi ?`,
+      correction
+    );
   }
 
-  if (rewriteLooksUsable(original, said)) {
-    return {
-      reply: `Je crois que tu veux dire : « ${said} » C'est ça ? Raconte-moi un peu plus.`,
-      model: MODEL,
-    };
+  if (correction) {
+    return result(
+      `Je crois que tu veux dire quelque chose comme ça. C'est bien ça ? Raconte-moi un peu plus.`,
+      correction
+    );
   }
 
-  return {
-    reply: `Je vois : « ${quote(echoText(original, said))} » Continue, je t'écoute. Qu'est-ce qui s'est passé ensuite ?`,
-    model: MODEL,
-  };
+  return result(
+    `Je vois : « ${quote(echoText(original, said))} ». Continue, je t'écoute. Qu'est-ce qui s'est passé ensuite ?`,
+    null
+  );
 }
 
 export const LOCAL_CHAT_MODEL = MODEL;

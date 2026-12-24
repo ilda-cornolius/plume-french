@@ -10,7 +10,12 @@ type Props = {
   onPronChange: (on: boolean) => void;
   /** Optional short context line (defaults to shared tip). */
   hint?: string | null;
+  hintClassName?: string;
   className?: string;
+  glossOnLabel?: string;
+  glossOffLabel?: string;
+  pronOnLabel?: string;
+  pronOffLabel?: string;
 };
 
 /**
@@ -23,7 +28,12 @@ export function GlossToolbar({
   onGlossChange,
   onPronChange,
   hint,
+  hintClassName,
   className,
+  glossOnLabel,
+  glossOffLabel,
+  pronOnLabel,
+  pronOffLabel,
 }: Props) {
   const tip =
     hint === null
@@ -38,9 +48,23 @@ export function GlossToolbar({
       className={`flex flex-wrap items-center gap-2 ${className || ""}`}
       data-testid="gloss-toolbar"
     >
-      <GlossToggle enabled={glossOn} onChange={onGlossChange} />
-      <PronunciationToggle enabled={pronOn} onChange={onPronChange} />
-      {tip ? <p className="text-[11px] text-mist/45">{tip}</p> : null}
+      <GlossToggle
+        enabled={glossOn}
+        onChange={onGlossChange}
+        onLabel={glossOnLabel}
+        offLabel={glossOffLabel}
+      />
+      <PronunciationToggle
+        enabled={pronOn}
+        onChange={onPronChange}
+        onLabel={pronOnLabel}
+        offLabel={pronOffLabel}
+      />
+      {tip ? (
+        <p className={`text-[11px] text-mist/45 ${hintClassName || ""}`.trim()}>
+          {tip}
+        </p>
+      ) : null}
     </div>
   );
 }

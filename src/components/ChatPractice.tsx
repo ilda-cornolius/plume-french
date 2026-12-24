@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   HoverSaveWords,
   readGlossEnabled,
@@ -10,7 +10,17 @@ import {
 } from "@/components/HoverSaveWords";
 import { GlossToolbar } from "@/components/GlossToolbar";
 
-type Msg = { role: "user" | "assistant"; content: string };
+type Correction = {
+  original: string;
+  suggested: string;
+  explanation: string;
+};
+
+type Msg = {
+  role: "user" | "assistant";
+  content: string;
+  correction?: Correction | null;
+};
 
 type ConvSummary = {
   id: string;
@@ -25,22 +35,110 @@ const GREETING: Msg = {
     "Bonjour ! Je suis Plume. On peut parler en français — même si tu mélanges un peu d'anglais. Comment ça va ?",
 };
 
+const STARTERS = [
+  "Bonjour, ça va ?",
+  "Je veux aller au magasin demain.",
+  "Qu'est-ce que tu aimes manger ?",
+  "Je ne comprends pas.",
+];
+
+function formatChatDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function engineCopy(opts: {
+  provider: string;
+  hostReady: boolean;
+  signedIn: boolean;
+  googleConfigured: boolean;
+}): { title: string; detail: string } {
+  const usingGemini =
+    opts.provider === "gemini" ||
+    opts.provider === "groq" ||
+    opts.provider === "openai";
+  if (usingGemini) {
+    const name =
+      opts.provider === "gemini"
+        ? "Gemini"
+        : opts.provider === "groq"
+          ? "Groq"
+          : "OpenAI";
+    return {
+      title: `${name} conversation`,
+      detail:
+        "You are signed in, so Plume can answer freely with the AI model.",
+    };
+  }
+  if (opts.hostReady && !opts.signedIn) {
+    return {
+      title: "On-device replies",
+      detail: opts.googleConfigured
+        ? "Sign in with Google to use Gemini. On-device replies still follow what you write, with optional corrections."
+        : "Gemini is available after sign-in. On-device replies still follow what you write.",
+    };
+  }
+  return {
+    title: "On-device replies",
+    detail:
+      "Plume is answering on this device. Replies still follow your last message. Sign in when Gemini is available for freer conversation.",
+  };
+}
+
+function chatErrorMessage(status: number, fallback?: string): string {
+  if (status === 429) {
+    return "Too many messages just now. Wait a bit, then try again.";
+  }
+  if (status === 400) {
+    return fallback || "That message could not be sent. Try a shorter sentence.";
+  }
+  if (status === 401) {
+    return "Sign in to use Gemini, or keep chatting with on-device replies.";
+  }
+  if (status >= 500) {
+    return fallback || "Plume could not reply just now. Please try again.";
+  }
+  return fallback || "The message did not send. Check your connection and retry.";
+}
+
 export function ChatPractice() {
   const [messages, setMessages] = useState<Msg[]>([GREETING]);
   const [input, setInput] = useState("");
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
   const [provider, setProvider] = useState<string>("local");
-  const [hint, setHint] = useState<string | null>(null);
+  const [hostReady, setHostReady] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [googleConfigured, setGoogleConfigured] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastFailed, setLastFailed] = useState<string | null>(null);
   const [ankiHint, setAnkiHint] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [history, setHistory] = useState<ConvSummary[]>([]);
   const [ownerLabel, setOwnerLabel] = useState<string>("This browser");
   const [hydrating, setHydrating] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [glossOn, setGlossOn] = useState(true);
   const [pronOn, setPronOn] = useState(true);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistChain = useRef(Promise.resolve());
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+
+  const canSend = input.trim().length > 0;
+  const engine = engineCopy({
+    provider,
+    hostReady,
+    signedIn,
+    googleConfigured,
+  });
 
   useEffect(() => {
     setGlossOn(readGlossEnabled());
@@ -53,6 +151,13 @@ export function ChatPractice() {
         credentials: "include",
       });
       const data = await res.json();
+      if (!res.ok) {
+        setHistoryError(
+          data.error || "Past chats could not be loaded. You can still talk."
+        );
+        return;
+      }
+      setHistoryError(null);
       if (data.ownerLabel) setOwnerLabel(data.ownerLabel);
       setHistory(
         (data.conversations || []).map(
@@ -70,37 +175,44 @@ export function ChatPractice() {
         )
       );
     } catch {
-      // ignore
+      setHistoryError("Past chats could not be loaded. You can still talk.");
     }
   }, []);
 
   const persistMessages = useCallback(
-    async (id: string, msgs: Msg[]) => {
-      try {
-        await fetch(`/api/conversations/${id}`, {
-          method: "PUT",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            messages: msgs.map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
-          }),
-        });
-        void refreshHistory();
-      } catch {
-        // ignore persist errors in UI
-      }
+    (id: string, msgs?: Msg[]) => {
+      const run = async () => {
+        const snapshot = msgs ?? messagesRef.current;
+        try {
+          const res = await fetch(`/api/conversations/${id}`, {
+            method: "PUT",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              messages: snapshot.map((m) => ({
+                role: m.role,
+                content: m.content,
+                meta: m.correction ? { correction: m.correction } : null,
+              })),
+            }),
+          });
+          if (res.ok) void refreshHistory();
+        } catch {
+          // keep chatting even if save fails
+        }
+      };
+      persistChain.current = persistChain.current.then(run, run);
+      return persistChain.current;
     },
     [refreshHistory]
   );
 
   const schedulePersist = useCallback(
     (id: string, msgs: Msg[]) => {
+      messagesRef.current = msgs;
       if (persistTimer.current) clearTimeout(persistTimer.current);
       persistTimer.current = setTimeout(() => {
-        void persistMessages(id, msgs);
+        void persistMessages(id);
       }, 400);
     },
     [persistMessages]
@@ -126,30 +238,21 @@ export function ChatPractice() {
       fetch("/api/auth/status", { credentials: "include" }).then((r) => r.json()),
     ])
       .then(([chat, auth]) => {
-        const hostReady = Boolean(chat.configured);
-        const signedIn = Boolean(auth.signedIn);
-        if (hostReady && signedIn) {
-          setProvider(chat.active || "gemini");
-          setHint(null);
-          return;
-        }
-        setProvider("local");
-        if (hostReady) {
-          setHint(
-            "Sign in for Gemini conversation. Local replies still follow what you write."
-          );
-          return;
-        }
-        setHint(
-          "Gemini is not available here — local replies still follow what you write."
-        );
+        const ready = Boolean(chat.configured);
+        const signed = Boolean(auth.signedIn);
+        setHostReady(ready);
+        setSignedIn(signed);
+        setGoogleConfigured(Boolean(auth.googleConfigured));
+        setProvider(ready && signed ? chat.active || "gemini" : "local");
       })
-      .catch(() => setProvider("local"));
+      .catch(() => {
+        setProvider("local");
+        setHostReady(false);
+      });
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    // Always clear the banner even if Strict Mode cancels the first run
     const safety = setTimeout(() => setHydrating(false), 2500);
 
     (async () => {
@@ -160,6 +263,14 @@ export function ChatPractice() {
         });
         const listData = await listRes.json();
         if (cancelled) return;
+        if (!listRes.ok) {
+          setHistoryError(
+            listData.error ||
+              "Past chats could not be loaded. You can still talk."
+          );
+        } else {
+          setHistoryError(null);
+        }
         if (listData.ownerLabel) setOwnerLabel(listData.ownerLabel);
         const items: ConvSummary[] = (listData.conversations || []).map(
           (c: ConvSummary) => c
@@ -167,10 +278,9 @@ export function ChatPractice() {
         setHistory(items);
 
         if (items[0]) {
-          const detailRes = await fetch(
-            `/api/conversations/${items[0].id}`,
-            { credentials: "include" }
-          );
+          const detailRes = await fetch(`/api/conversations/${items[0].id}`, {
+            credentials: "include",
+          });
           const detail = await detailRes.json();
           if (cancelled) return;
           const conv = detail.conversation;
@@ -181,13 +291,20 @@ export function ChatPractice() {
                 (m: { role: string }) =>
                   m.role === "user" || m.role === "assistant"
               )
-              .map((m: { role: "user" | "assistant"; content: string }) => ({
-                role: m.role,
-                content: m.content,
-              }));
+              .map(
+                (m: {
+                  role: "user" | "assistant";
+                  content: string;
+                  meta?: { correction?: Correction } | null;
+                }) => ({
+                  role: m.role,
+                  content: m.content,
+                  correction: m.meta?.correction || null,
+                })
+              );
             setMessages(restored.length ? restored : [GREETING]);
           }
-        } else {
+        } else if (listRes.ok) {
           const createRes = await fetch("/api/conversations", {
             method: "POST",
             credentials: "include",
@@ -202,7 +319,7 @@ export function ChatPractice() {
           }
         }
       } catch {
-        // stay on greeting
+        setHistoryError("Past chats could not be loaded. You can still talk.");
       } finally {
         if (!cancelled) setHydrating(false);
       }
@@ -218,12 +335,23 @@ export function ChatPractice() {
   }, []);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = scrollerRef.current;
+    if (!el) return;
+    const frame = requestAnimationFrame(() => {
+      if (messages.length <= 1 && !pending) {
+        el.scrollTop = 0;
+        return;
+      }
+      el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
   }, [messages, pending]);
 
   async function startNewChat() {
     setMessages([GREETING]);
     setAnkiHint(null);
+    setError(null);
+    setLastFailed(null);
     try {
       const res = await fetch("/api/conversations", {
         method: "POST",
@@ -240,6 +368,7 @@ export function ChatPractice() {
       }
     } catch {
       setConversationId(null);
+      setHistoryError("A new chat could not be saved. You can still talk.");
     }
   }
 
@@ -250,20 +379,31 @@ export function ChatPractice() {
       });
       const data = await res.json();
       const conv = data.conversation;
-      if (!conv) return;
+      if (!conv) {
+        setError("That chat could not be opened. Try another one.");
+        return;
+      }
       setConversationId(conv.id);
       const restored: Msg[] = (conv.messages || [])
         .filter(
           (m: { role: string }) => m.role === "user" || m.role === "assistant"
         )
-        .map((m: { role: "user" | "assistant"; content: string }) => ({
-          role: m.role,
-          content: m.content,
-        }));
+        .map(
+          (m: {
+            role: "user" | "assistant";
+            content: string;
+            meta?: { correction?: Correction } | null;
+          }) => ({
+            role: m.role,
+            content: m.content,
+            correction: m.meta?.correction || null,
+          })
+        );
       setMessages(restored.length ? restored : [GREETING]);
       setAnkiHint(null);
+      setError(null);
     } catch {
-      // ignore
+      setError("That chat could not be opened. Try again.");
     }
   }
 
@@ -279,111 +419,144 @@ export function ChatPractice() {
         await refreshHistory();
       }
     } catch {
-      // ignore
+      setHistoryError("That chat could not be deleted.");
     }
   }
 
-  function send(text?: string) {
+  async function send(text?: string) {
     const content = (text ?? input).trim();
     if (!content || pending) return;
-    const next: Msg[] = [...messages, { role: "user", content }];
-    setMessages(next);
+    const last = messages[messages.length - 1];
+    const retryingSame =
+      last?.role === "user" && last.content === content && Boolean(lastFailed);
+    const next: Msg[] = retryingSame
+      ? messages
+      : [...messages, { role: "user", content }];
+    if (!retryingSame) setMessages(next);
     setInput("");
-    startTransition(async () => {
-      let id = conversationId;
-      try {
-        id = await ensureConversation();
-        schedulePersist(id, next);
-      } catch {
-        // continue chat even if create fails
-      }
+    setPending(true);
+    setError(null);
+    setLastFailed(null);
 
-      try {
-        const res = await fetch("/api/chat", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            messages: next.map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
-          }),
+    let id = conversationId;
+    try {
+      id = await ensureConversation();
+    } catch {
+      // continue chat even if create fails
+    }
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: next.map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw Object.assign(new Error(chatErrorMessage(res.status, data.error)), {
+          status: res.status,
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Chat failed");
-        const withReply: Msg[] = [
-          ...next,
-          { role: "assistant", content: data.reply || "…" },
-        ];
-        setMessages(withReply);
-        if (id) schedulePersist(id, withReply);
-        if (data.provider) setProvider(data.provider);
-        if (data.message) setHint(data.message);
-        else if (data.provider && data.provider !== "local") setHint(null);
-      } catch {
-        const fail: Msg[] = [
-          ...next,
-          {
-            role: "assistant",
-            content:
-              "Désolé — je n'ai pas pu répondre. Réessaie dans un instant.",
-          },
-        ];
-        setMessages(fail);
-        if (id) schedulePersist(id, fail);
       }
-    });
+      const correction =
+        data.correction && typeof data.correction.suggested === "string"
+          ? (data.correction as Correction)
+          : null;
+      const withReply: Msg[] = [
+        ...next,
+        {
+          role: "assistant",
+          content: data.reply || "…",
+          correction,
+        },
+      ];
+      setMessages(withReply);
+      messagesRef.current = withReply;
+      if (id) schedulePersist(id, withReply);
+      if (data.provider) setProvider(data.provider);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "The message did not send. Check your connection and retry.";
+      setError(message);
+      setLastFailed(content);
+      if (id) schedulePersist(id, next);
+    } finally {
+      setPending(false);
+      inputRef.current?.focus({ preventScroll: true });
+    }
   }
 
+  const showStarters =
+    messages.length <= 1 && messages[0]?.role === "assistant" && !pending;
+
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col px-3 pb-[max(4rem,env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-6 lg:px-8">
-      <div className="mb-5 max-w-2xl animate-rise">
-        <p className="mb-2 text-sm font-semibold uppercase tracking-[0.22em] text-citrus">
-          Conversation
-        </p>
-        <h1 className="brand-display text-4xl font-extrabold text-paper sm:text-6xl">
-          Talk with Plume.
-        </h1>
-        <p className="mt-3 text-base text-mist sm:text-xl">
-          Tap any word for meaning and pronunciation. Chats persist for{" "}
-          <span className="text-paper">{ownerLabel}</span>.
-        </p>
-        <p className="mt-2 text-[11px] uppercase tracking-wide text-mist/50">
-          Engine: {provider}
-          {hydrating ? " · restoring…" : ""}
-        </p>
+    <section className="mx-auto flex h-[calc(100dvh-6rem)] w-full max-w-6xl min-h-0 min-w-0 flex-col overflow-hidden px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 sm:h-[calc(100dvh-7.75rem)] sm:px-6 sm:pt-2 lg:px-8">
+      <div className="mb-2 shrink-0">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="min-w-0">
+            <p className="hidden text-[11px] font-semibold uppercase tracking-[0.22em] text-citrus sm:block">
+              Conversation
+            </p>
+            <h1 className="brand-display text-xl font-extrabold text-paper sm:text-3xl">
+              Talk with Plume
+            </h1>
+          </div>
+          <p className="text-xs text-mist/70">
+            Saved for <span className="text-paper">{ownerLabel}</span>
+            {hydrating ? " · restoring…" : ""}
+          </p>
+        </div>
+        <div
+          className="mt-1.5 rounded-2xl border border-[var(--line)] bg-ink/40 px-3 py-1.5 sm:mt-2 sm:py-2"
+          data-testid="chat-engine-status"
+        >
+          <p className="text-sm font-semibold text-paper">{engine.title}</p>
+          <p className="mt-0.5 text-xs leading-snug text-mist/80 sm:leading-relaxed">
+            {engine.detail}
+          </p>
+        </div>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-4">
-        <aside className="panel-interactive flex max-h-28 flex-col rounded-2xl p-3 sm:max-h-40 lg:max-h-[70vh]">
+      <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-2 lg:grid-cols-[240px_minmax(0,1fr)] lg:grid-rows-1 lg:gap-4">
+        <aside className="panel-interactive flex min-w-0 shrink-0 items-stretch gap-2 rounded-2xl p-2 lg:min-h-0 lg:flex-col lg:p-3">
           <button
             type="button"
             onClick={() => void startNewChat()}
-            className="mb-3 min-h-11 w-full rounded-full bg-citrus px-3 py-2.5 text-sm font-semibold text-ink hover:bg-citrus-dim"
+            className="h-11 shrink-0 self-center rounded-full bg-citrus px-3 py-2 text-sm font-semibold text-ink hover:bg-citrus-dim lg:mb-3 lg:h-auto lg:w-full lg:self-stretch lg:py-2.5"
           >
             New chat
           </button>
-          <p className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50">
+          <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+          <p className="mb-1 hidden px-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50 lg:mb-2 lg:block">
             Past chats
           </p>
-          <ul className="flex gap-2 overflow-x-auto pb-1 lg:flex-1 lg:flex-col lg:space-y-1 lg:gap-0 lg:overflow-y-auto lg:pb-0">
+          <ul className="flex min-h-[3.25rem] min-w-0 flex-1 gap-2 overflow-x-auto overflow-y-hidden pb-0.5 lg:min-h-0 lg:flex-col lg:space-y-1 lg:gap-0 lg:overflow-x-hidden lg:overflow-y-auto lg:pb-0">
             {history.map((c) => (
-              <li key={c.id} className="group relative shrink-0 lg:shrink">
+              <li key={c.id} className="group relative w-[11.5rem] shrink-0 lg:w-auto lg:shrink">
                 <button
                   type="button"
                   onClick={() => void openConversation(c.id)}
-                  className={`min-h-11 w-max max-w-[14rem] rounded-xl px-3 py-2 text-left text-sm transition lg:w-full lg:max-w-none ${
+                  className={`min-h-11 w-full rounded-xl px-3 py-2 text-left text-sm transition ${
                     c.id === conversationId
                       ? "bg-citrus/15 text-paper"
                       : "text-mist hover:bg-ink/40 hover:text-paper"
                   }`}
                 >
-                  <span className="line-clamp-2 font-medium">{c.title}</span>
+                  <span className="line-clamp-1 font-medium lg:line-clamp-2">{c.title}</span>
+                  <span className="mt-0.5 block text-[11px] text-mist/60">
+                    {formatChatDate(c.updatedAt)}
+                  </span>
                 </button>
                 <button
                   type="button"
-                  aria-label="Delete chat"
+                  aria-label={`Delete chat ${c.title}`}
                   onClick={() => void removeConversation(c.id)}
                   className="absolute right-1 top-1 min-h-8 min-w-8 rounded px-1.5 text-xs text-mist/50 opacity-100 hover:text-ember lg:opacity-0 lg:group-hover:opacity-100"
                 >
@@ -392,16 +565,32 @@ export function ChatPractice() {
               </li>
             ))}
             {!history.length && (
-              <li className="px-2 py-3 text-xs text-mist/50">No past chats yet.</li>
+              <li className="px-2 py-3 text-xs text-mist/50">
+                {historyError || "No past chats yet."}
+              </li>
             )}
           </ul>
+          {history.length > 0 && historyError && (
+            <p className="mt-2 px-1 text-[11px] text-ember">{historyError}</p>
+          )}
+          </div>
         </aside>
 
-        <div className="panel-chat relative z-10 flex h-[min(68dvh,720px)] min-h-[320px] flex-col overflow-hidden rounded-2xl p-3 sm:min-h-[420px] sm:p-5 [transform:translateZ(0)]">
+        <div className="panel-chat relative z-10 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl p-3 sm:p-4">
           <GlossToolbar
-            className="mb-3 shrink-0 border-b border-[var(--line)] pb-3"
+            className="mb-2 shrink-0 border-b border-[var(--line)] pb-2"
             glossOn={glossOn}
             pronOn={pronOn}
+            glossOnLabel="Translation: On"
+            glossOffLabel="Translation: Off"
+            pronOnLabel="Pronunciation: On"
+            pronOffLabel="Pronunciation: Off"
+            hint={
+              pronOn || glossOn
+                ? "Tap or hover a word for meaning and pronunciation. Toggles only show tips under words."
+                : "Tap or hover a word for meaning and pronunciation."
+            }
+            hintClassName="hidden sm:block"
             onGlossChange={(on) => {
               setGlossOn(on);
               writeGlossEnabled(on);
@@ -411,48 +600,104 @@ export function ChatPractice() {
               writePronunciationEnabled(on);
             }}
           />
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+
+          <div
+            ref={scrollerRef}
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-0.5 py-3"
+            data-testid="chat-scroll"
+          >
             {messages.map((m, i) => (
-              <div
-                key={`${i}-${m.role}`}
-                className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
-              >
+              <div key={`${i}-${m.role}`} className="space-y-1.5">
                 <div
-                  className={`max-w-[85%] rounded-2xl px-4 py-3 text-base leading-relaxed sm:text-lg ${
-                    m.role === "user"
-                      ? "bg-citrus text-ink"
-                      : "border border-[var(--line)] bg-ink/50 text-paper"
-                  }`}
+                  className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
                 >
-                  <HoverSaveWords
-                    text={m.content}
-                    glossEnabled={glossOn}
-                    pronunciationEnabled={pronOn}
-                    tone={m.role === "user" ? "on-light" : "on-dark"}
-                    onSaved={(_w, msg) => setAnkiHint(msg)}
-                    onError={(msg) => setAnkiHint(msg)}
-                  />
+                  <div
+                    className={`max-w-[90%] rounded-2xl px-4 py-3 text-base leading-relaxed sm:max-w-[85%] sm:text-lg ${
+                      m.role === "user"
+                        ? "bg-citrus text-ink"
+                        : "border border-[var(--line)] bg-ink/50 text-paper"
+                    }`}
+                  >
+                    <HoverSaveWords
+                      text={m.content}
+                      glossEnabled={glossOn}
+                      pronunciationEnabled={pronOn}
+                      tone={m.role === "user" ? "on-light" : "on-dark"}
+                      onSaved={(_w, msg) => setAnkiHint(msg)}
+                      onError={(msg) => setAnkiHint(msg)}
+                    />
+                  </div>
                 </div>
+                {m.role === "assistant" && m.correction?.suggested && (
+                  <details
+                    className="ml-1 max-w-[90%] rounded-xl border border-[var(--line)] bg-ink/30 px-3 py-2 text-xs text-mist sm:max-w-[85%]"
+                    onToggle={(e) => {
+                      if ((e.currentTarget as HTMLDetailsElement).open) {
+                        e.currentTarget.scrollIntoView({
+                          block: "nearest",
+                          behavior: "smooth",
+                        });
+                      }
+                    }}
+                  >
+                    <summary className="cursor-pointer font-semibold text-citrus">
+                      Optional correction
+                    </summary>
+                    <p className="mt-2 text-paper">
+                      Try: « {m.correction.suggested} »
+                    </p>
+                    {m.correction.explanation && (
+                      <p className="mt-1 leading-relaxed">
+                        {m.correction.explanation}
+                      </p>
+                    )}
+                  </details>
+                )}
               </div>
             ))}
             {pending && (
-              <p className="text-xs text-mist/60">Plume écrit…</p>
+              <div
+                className="flex items-center gap-2 text-sm text-mist/80"
+                data-testid="chat-loading"
+                role="status"
+              >
+                <span className="inline-flex gap-1" aria-hidden>
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-citrus" />
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-citrus [animation-delay:120ms]" />
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-citrus [animation-delay:240ms]" />
+                </span>
+                Plume is writing…
+              </div>
             )}
-            <div ref={bottomRef} />
           </div>
 
+          {showStarters && (
+            <div className="mt-2 flex shrink-0 gap-2 overflow-x-auto pb-1">
+              {STARTERS.map((starter) => (
+                <button
+                  key={starter}
+                  type="button"
+                  onClick={() => void send(starter)}
+                  className="shrink-0 whitespace-nowrap rounded-full border border-[var(--line)] px-3 py-1.5 text-xs text-mist transition hover:border-citrus/40 hover:text-paper"
+                >
+                  {starter}
+                </button>
+              ))}
+            </div>
+          )}
+
           <form
-            className="relative z-50 mt-3 flex shrink-0 flex-col gap-2 border-t border-[var(--line)] bg-[#0c2430] pt-3 sm:mt-4 sm:flex-row sm:flex-wrap sm:pt-4"
+            className="relative z-50 mt-2 flex shrink-0 flex-row items-end gap-2 border-t border-[var(--line)] bg-[#0c2430] pt-2 sm:pt-3"
             onSubmit={(e) => {
               e.preventDefault();
-              send();
+              void send();
             }}
           >
             <textarea
               ref={inputRef}
               id="plume-chat-input"
               name="message"
-              rows={2}
+              rows={1}
               inputMode="text"
               autoComplete="off"
               autoCorrect="off"
@@ -463,11 +708,10 @@ export function ChatPractice() {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  send();
+                  void send();
                 }
               }}
               onPointerDown={(e) => {
-                // Cursor embedded browser: force focus; keep above word popovers
                 e.stopPropagation();
                 const el = e.currentTarget;
                 requestAnimationFrame(() => {
@@ -475,27 +719,39 @@ export function ChatPractice() {
                 });
               }}
               placeholder="Écris en français…"
-              className="pointer-events-auto relative z-50 min-h-[3.25rem] w-full min-w-0 flex-1 resize-none touch-manipulation select-text rounded-[1.75rem] border border-[var(--line)] bg-[#f4fafb] px-4 py-3 text-base leading-snug text-black outline-none placeholder:text-black/40 focus:border-citrus/50 sm:px-5 sm:py-3.5 sm:text-lg"
+              className="pointer-events-auto relative z-50 min-h-[2.75rem] w-full min-w-0 flex-1 resize-none touch-manipulation select-text rounded-[1.75rem] border border-[var(--line)] bg-[#f4fafb] px-4 py-2.5 text-base leading-snug text-black outline-none placeholder:text-black/40 focus:border-citrus/50 sm:min-h-[3.25rem] sm:px-5 sm:py-3 sm:text-lg"
               style={{ WebkitUserSelect: "text", userSelect: "text" }}
             />
             <button
               type="submit"
-              disabled={pending || !input.trim()}
-              className="relative z-50 min-h-11 w-full touch-manipulation rounded-full bg-citrus px-6 py-3 text-base font-semibold text-ink hover:bg-citrus-dim disabled:opacity-40 sm:w-auto sm:self-end sm:py-3.5"
+              disabled={!canSend || pending}
+              className="relative z-50 min-h-11 shrink-0 touch-manipulation rounded-full bg-citrus px-4 py-2.5 text-sm font-semibold text-ink hover:bg-citrus-dim disabled:opacity-40 sm:px-6 sm:py-3 sm:text-base"
             >
               Envoyer
             </button>
           </form>
-          {hint && <p className="mt-3 text-xs text-mist/70">{hint}</p>}
+          <p className="mt-1.5 text-[11px] text-mist/50">
+            Enter sends. Shift+Enter adds a new line.
+          </p>
+          {error && (
+            <div className="mt-2 flex flex-wrap items-center gap-2" role="alert">
+              <p className="text-xs text-ember">{error}</p>
+              {lastFailed && (
+                <button
+                  type="button"
+                  onClick={() => void send(lastFailed)}
+                  className="rounded-full border border-ember/40 px-2.5 py-1 text-[11px] font-semibold text-ember"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
           {ankiHint && (
             <p className="mt-2 text-xs text-citrus" role="status">
               {ankiHint}
             </p>
           )}
-          <p className="mt-2 text-[11px] text-mist/45">
-            Tip: hover a word → meaning + pronunciation + Save to Anki · Appris.
-            EN / Pronunciation toggles keep tips under words (synced with Écrire).
-          </p>
         </div>
       </div>
     </section>
