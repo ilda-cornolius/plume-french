@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { normalizeSay } from "@/lib/fr-gloss";
 
 type WordInfo = { en: string; ipa: string };
@@ -45,6 +46,36 @@ function isSaveableWord(w: string): boolean {
   if (clean.length < 2) return false;
   if (/^\d+$/.test(clean)) return false;
   return true;
+}
+
+const CARD_EST_W = 192;
+const CARD_EST_H = 240;
+const CARD_GAP = 8;
+const CARD_MARGIN = 12;
+
+/** Keep the hover card fully in the viewport, preferring the side with room. */
+function computeCardPosition(
+  anchor: DOMRect,
+  cardW: number,
+  cardH: number
+): { left: number; top: number } {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const spaceAbove = anchor.top - CARD_MARGIN;
+  const spaceBelow = vh - anchor.bottom - CARD_MARGIN;
+  const fitsAbove = spaceAbove >= cardH + CARD_GAP;
+  const fitsBelow = spaceBelow >= cardH + CARD_GAP;
+  // Prefer above the word so the card stays clear of vocabulary boxes below.
+  const placeAbove = fitsAbove || (!fitsBelow && spaceAbove >= spaceBelow);
+  let top = placeAbove
+    ? anchor.top - CARD_GAP - cardH
+    : anchor.bottom + CARD_GAP;
+  const maxTop = Math.max(CARD_MARGIN, vh - cardH - CARD_MARGIN);
+  top = Math.min(Math.max(CARD_MARGIN, top), maxTop);
+  let left = anchor.left + anchor.width / 2 - cardW / 2;
+  const maxLeft = Math.max(CARD_MARGIN, vw - cardW - CARD_MARGIN);
+  left = Math.min(Math.max(CARD_MARGIN, left), maxLeft);
+  return { left, top };
 }
 
 /** Bump when gloss/pronunciation format changes so stale cache is dropped. */
@@ -137,15 +168,17 @@ export function HoverSaveWords({
     word: string;
     en: string;
     ipa: string;
-    x: number;
-    y: number;
-    place: "above" | "below";
   } | null>(null);
+  const [coords, setCoords] = useState<{ left: number; top: number } | null>(
+    null
+  );
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [infos, setInfos] = useState<Record<string, WordInfo>>({});
   const [loading, setLoading] = useState(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const anchorEl = useRef<HTMLElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   const tokens = tokenizeForHover(text);
   const words = tokens
@@ -218,22 +251,49 @@ export function HoverSaveWords({
     };
   }, [active]);
 
+  const repositionCard = useCallback(() => {
+    const el = anchorEl.current;
+    if (!el || typeof window === "undefined") return;
+    const rect = el.getBoundingClientRect();
+    const card = cardRef.current;
+    setCoords(
+      computeCardPosition(
+        rect,
+        card?.offsetWidth || CARD_EST_W,
+        card?.offsetHeight || CARD_EST_H
+      )
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!active) {
+      setCoords(null);
+      return;
+    }
+    repositionCard();
+  }, [active, repositionCard]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onMove = () => repositionCard();
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
+    return () => {
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
+    };
+  }, [active, repositionCard]);
+
   const openWord = async (word: string, el: HTMLElement) => {
     clearHide();
-    const rect = el.getBoundingClientRect();
-    const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-    // Prefer above when near the chat composer / bottom of the screen
-    const place: "above" | "below" =
-      rect.top < 120 && rect.bottom <= vh - 200 ? "below" : "above";
+    anchorEl.current = el;
     let info = infoOf(word);
     setActive({
       word,
       en: info.en || "…",
       ipa: info.ipa || "",
-      x: rect.left + rect.width / 2,
-      y: place === "above" ? Math.max(rect.top, 48) : rect.bottom + 8,
-      place,
     });
+    repositionCard();
 
     // Hover card always needs meaning + pronunciation (toggles only control under-word lines)
     try {
@@ -246,7 +306,6 @@ export function HoverSaveWords({
               ...cur,
               en: info.en || cur.en || "…",
               ipa: info.ipa || cur.ipa || "",
-              place: cur.place,
             }
           : cur
       );
@@ -371,76 +430,74 @@ export function HoverSaveWords({
         )
       )}
 
-      {active && (
-        <div
-          role="dialog"
-          aria-label={`Save ${active.word} to Anki`}
-          className={`pointer-events-auto fixed z-[70] max-w-[min(18rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow ${
-            active.place === "above" ? "-translate-y-full" : ""
-          }`}
-          style={{
-            left: Math.min(
-              Math.max(active.x, 88),
-              (typeof window !== "undefined" ? window.innerWidth : 400) - 88
-            ),
-            top:
-              active.place === "above"
-                ? Math.max(active.y - 8, 56)
-                : active.y,
-          }}
-          onMouseEnter={clearHide}
-          onMouseLeave={scheduleHide}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <div className="relative mb-0.5 flex items-start justify-center">
-            <p className="text-center text-sm font-semibold text-paper">
-              {active.word}
-            </p>
+      {active &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={cardRef}
+            role="dialog"
+            aria-label={`Save ${active.word} to Anki`}
+            className="pointer-events-auto fixed z-[400] max-w-[min(18rem,calc(100vw-1.5rem))] rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow"
+            style={{
+              left: coords?.left ?? 0,
+              top: coords?.top ?? 0,
+              zIndex: 400,
+              visibility: coords ? "visible" : "hidden",
+            }}
+            onMouseEnter={clearHide}
+            onMouseLeave={scheduleHide}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="relative mb-0.5 flex items-start justify-center">
+              <p className="text-center text-sm font-semibold text-paper">
+                {active.word}
+              </p>
+              <button
+                type="button"
+                aria-label="Close"
+                className="absolute -right-1 -top-1 min-h-8 min-w-8 rounded-full text-mist/60 hover:text-paper"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setActive(null);
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <div className="mb-1.5 mt-1 space-y-0.5 text-center">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-mist/50">
+                Meaning
+              </p>
+              <p className="text-xs text-mist">
+                {active.en && active.en !== "…"
+                  ? active.en
+                  : infoOf(active.word).en || "…"}
+              </p>
+              <p className="pt-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50">
+                Pronunciation
+              </p>
+              <p className="text-[11px] italic text-citrus/90">
+                {active.ipa || infoOf(active.word).ipa || "…"}
+              </p>
+            </div>
             <button
               type="button"
-              aria-label="Close"
-              className="absolute -right-1 -top-1 min-h-8 min-w-8 rounded-full text-mist/60 hover:text-paper"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setActive(null);
-              }}
+              disabled={busy}
+              onClick={() =>
+                saveWord(
+                  active.word,
+                  active.en || infoOf(active.word).en,
+                  active.ipa || infoOf(active.word).ipa
+                )
+              }
+              className="min-h-10 w-full whitespace-nowrap rounded-full bg-citrus px-3 py-2 text-xs font-semibold text-ink hover:bg-citrus-dim disabled:opacity-50"
             >
-              ×
+              {busy ? "Saving…" : "Save to Anki · Appris"}
             </button>
-          </div>
-          <div className="mb-1.5 mt-1 space-y-0.5 text-center">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-mist/50">
-              Meaning
-            </p>
-            <p className="text-xs text-mist">
-              {active.en && active.en !== "…"
-                ? active.en
-                : infoOf(active.word).en || "…"}
-            </p>
-            <p className="pt-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50">
-              Pronunciation
-            </p>
-            <p className="text-[11px] italic text-citrus/90">
-              {active.ipa || infoOf(active.word).ipa || "…"}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              saveWord(
-                active.word,
-                active.en || infoOf(active.word).en,
-                active.ipa || infoOf(active.word).ipa
-              )
-            }
-            className="min-h-10 w-full whitespace-nowrap rounded-full bg-citrus px-3 py-2 text-xs font-semibold text-ink hover:bg-citrus-dim disabled:opacity-50"
-          >
-            {busy ? "Saving…" : "Save to Anki · Appris"}
-          </button>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {flash && (
         <span className="mt-2 block text-xs text-mist/80" role="status">
