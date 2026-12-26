@@ -64,9 +64,6 @@ const DEFAULT_DECK = "Plume · Appris";
 const SCHEMA18_DECK_COMMON = new Uint8Array(Buffer.from("08011001", "hex"));
 const SCHEMA18_DECK_KIND = new Uint8Array(Buffer.from("0a020801", "hex"));
 
-/** Anki registers these in Rust; sql.js cannot — queries/indexes that need them fail. */
-const ANKI_CUSTOM_COLLATIONS = ["unicase", "unicode"];
-
 function tableExists(db: Database, name: string): boolean {
   const rows = db.exec(
     `SELECT 1 FROM sqlite_master WHERE type='table' AND name='${name.replace(/'/g, "''")}' LIMIT 1`
@@ -74,43 +71,57 @@ function tableExists(db: Database, name: string): boolean {
   return Boolean(rows[0]?.values?.length);
 }
 
+type SchemaSql = { name: string; sql: string };
+
 /**
- * Drop indexes that depend on Anki's custom collations (e.g. unicase).
- * sql.js has no create_collation, so equality / unique checks on
- * COLLATE unicase columns throw "no such collation sequence" or
- * "no query solution". Index SQL often omits the collation name even
- * when the column is unicase — drop all indexes on those tables.
- * Safe on the in-memory copy we mutate before upload; Anki rebuilds indexes.
+ * sql.js cannot register Anki's `unicase` collation. Schema 18 stores
+ * `fields`, `templates`, and `tags` as WITHOUT ROWID tables whose name/tag
+ * columns use that collation, so even `SELECT count(*) FROM fields` throws
+ * "no query solution". Dropping indexes is not enough: the collation lives
+ * on the table itself. Strip it on the in-memory copy, mutate, then restore
+ * the original CREATE statements before upload so Anki still sees unicase.
  */
-function dropCustomCollationIndexes(db: Database): void {
-  const tables = db.exec(`SELECT name, sql FROM sqlite_master WHERE type = 'table'`);
-  if (!tables[0]?.values?.length) return;
-
-  const tainted = new Set<string>();
-  for (const row of tables[0].values) {
-    const name = String(row[0] || "");
-    const sql = String(row[1] || "").toLowerCase();
-    if (!name || name.startsWith("sqlite_")) continue;
-    if (ANKI_CUSTOM_COLLATIONS.some((c) => sql.includes(`collate ${c}`))) {
-      tainted.add(name);
-    }
-  }
-  if (!tainted.size) return;
-
-  const indexes = db.exec(
-    `SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index'`
+function readUnicaseSchema(db: Database): SchemaSql[] {
+  const rows = db.exec(
+    `SELECT name, sql FROM sqlite_master
+     WHERE sql IS NOT NULL AND lower(sql) LIKE '%collate unicase%'`
   );
-  if (!indexes[0]?.values?.length) return;
-  for (const row of indexes[0].values) {
-    const name = String(row[0] || "");
-    const tbl = String(row[1] || "");
-    const sql = String(row[2] || "").toLowerCase();
-    if (!name || name.startsWith("sqlite_")) continue;
-    const byTable = tainted.has(tbl);
-    const bySql = ANKI_CUSTOM_COLLATIONS.some((c) => sql.includes(c));
-    if (!byTable && !bySql) continue;
-    db.run(`DROP INDEX IF EXISTS "${name.replace(/"/g, '""')}"`);
+  if (!rows[0]?.values?.length) return [];
+  return rows[0].values.map((row) => ({
+    name: String(row[0] || ""),
+    sql: String(row[1] || ""),
+  }));
+}
+
+function writeSchemaSql(db: Database, rows: SchemaSql[]): void {
+  db.run("PRAGMA writable_schema=ON");
+  for (const row of rows) {
+    if (!row.name || !row.sql) continue;
+    db.run("UPDATE sqlite_master SET sql = ? WHERE name = ?", [row.sql, row.name]);
   }
+  try {
+    db.run("PRAGMA writable_schema=RESET");
+  } catch {
+    db.run("PRAGMA writable_schema=OFF");
+  }
+}
+
+function stripUnicaseCollations(db: Database): SchemaSql[] {
+  const original = readUnicaseSchema(db);
+  if (!original.length) return [];
+  writeSchemaSql(
+    db,
+    original.map((row) => ({
+      name: row.name,
+      sql: row.sql.replace(/\s+COLLATE\s+unicase\b/gi, ""),
+    }))
+  );
+  return original;
+}
+
+function restoreUnicaseCollations(db: Database, original: SchemaSql[]): void {
+  if (!original.length) return;
+  writeSchemaSql(db, original);
 }
 
 function collectionVersion(db: Database): number {
@@ -217,8 +228,7 @@ function resolveOrCreateDeckSchema11(
 }
 
 function resolveOrCreateDeckSchema18(db: Database, deckName: string): number {
-  // Do not use WHERE name = … — decks.name is COLLATE unicase and sql.js
-  // cannot resolve that collation (throws "no query solution").
+  // Scan names in JS so a leftover unicase declaration cannot break the lookup.
   const all = db.exec(`SELECT id, name FROM decks`);
   const target = deckName.toLowerCase();
   const match = all[0]?.values?.find(
@@ -227,8 +237,6 @@ function resolveOrCreateDeckSchema18(db: Database, deckName: string): number {
   if (match?.[0] != null) {
     return Number(match[0]);
   }
-
-  dropCustomCollationIndexes(db);
 
   const deckId = Date.now();
   const t = nowSec();
@@ -242,14 +250,6 @@ function resolveOrCreateDeckSchema18(db: Database, deckName: string): number {
       SCHEMA18_DECK_KIND,
     ]
   );
-  // Recreate a portable unique index Anki can live with until it rebuilds.
-  try {
-    db.run(
-      `CREATE UNIQUE INDEX IF NOT EXISTS idx_decks_name ON decks (name COLLATE NOCASE)`
-    );
-  } catch {
-    // ignore if name collision or schema forbids — notes still saved
-  }
   return deckId;
 }
 
@@ -273,6 +273,7 @@ export async function addCardsToCollection(
 
   const SQL = await getSql();
   const db: Database = new SQL.Database(dbBytes);
+  let unicaseSchema: SchemaSql[] = [];
 
   try {
     const col = db.exec("SELECT id FROM col LIMIT 1");
@@ -283,8 +284,8 @@ export async function addCardsToCollection(
     const ver = collectionVersion(db);
     const schema18 = ver >= 18 || tableExists(db, "decks");
 
-    // Drop unicase indexes early so later inserts/lookups cannot trip them.
-    if (schema18) dropCustomCollationIndexes(db);
+    // Make WITHOUT ROWID unicase tables readable before any field/deck lookup.
+    if (schema18) unicaseSchema = stripUnicaseCollations(db);
 
     const { mid, fieldCount } = schema18
       ? resolveModelSchema18(db)
@@ -339,6 +340,9 @@ export async function addCardsToCollection(
 
     db.run(`UPDATE col SET mod = ?, scm = ?, usn = -1, ls = ?`, [t, t, t]);
 
+    restoreUnicaseCollations(db, unicaseSchema);
+    unicaseSchema = [];
+
     const exported = db.export();
     return {
       bytes: exported,
@@ -347,6 +351,13 @@ export async function addCardsToCollection(
       deckId,
     };
   } finally {
+    if (unicaseSchema.length) {
+      try {
+        restoreUnicaseCollations(db, unicaseSchema);
+      } catch {
+        // close anyway
+      }
+    }
     db.close();
   }
 }

@@ -11,6 +11,7 @@ import {
   writePronunciationEnabled,
 } from "@/components/HoverSaveWords";
 import { GlossToolbar } from "@/components/GlossToolbar";
+import { GrammarChatPopup } from "@/components/GrammarChatPopup";
 
 type Issue = {
   type: string;
@@ -54,6 +55,10 @@ const typeLabel: Record<string, string> = {
   other: "Note",
 };
 
+function isGrammarNote(issue: Issue): boolean {
+  return issue.type === "grammar" || issue.type === "style";
+}
+
 function engineLabel(result: RewriteResult): string {
   if (result.source === "local-ai") {
     return "local AI (Franglais) — set GEMINI_API_KEY for Gemini rewrites";
@@ -82,6 +87,7 @@ export function WritingPractice() {
   const [ownerLabel, setOwnerLabel] = useState("This browser");
   const [glossOn, setGlossOn] = useState(true);
   const [pronOn, setPronOn] = useState(true);
+  const [grammarChatOpen, setGrammarChatOpen] = useState(false);
 
   useEffect(() => {
     setGlossOn(readGlossEnabled());
@@ -198,6 +204,7 @@ export function WritingPractice() {
     if (!payload) return;
     setError(null);
     setAnkiMsg(null);
+    setGrammarChatOpen(false);
     startTransition(async () => {
       try {
         const res = await fetch("/api/correct", {
@@ -277,7 +284,11 @@ export function WritingPractice() {
     setResult(null);
     setAnkiMsg(null);
     setXpNote(null);
+    setGrammarChatOpen(false);
   }
+
+  const wordTips = result?.issues.filter((issue) => !isGrammarNote(issue)) ?? [];
+  const grammarNotes = result?.issues.filter(isGrammarNote) ?? [];
 
   return (
     <section
@@ -295,8 +306,8 @@ export function WritingPractice() {
         </p>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[200px_minmax(0,1fr)]">
-        <aside className="panel-interactive flex max-h-44 flex-col rounded-2xl p-3 lg:max-h-[70vh]">
+      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[200px_minmax(0,1fr)]">
+        <aside className="panel-interactive flex max-h-44 min-w-0 flex-col rounded-2xl p-3 lg:max-h-[70vh]">
           <button
             type="button"
             onClick={newSession}
@@ -331,7 +342,7 @@ export function WritingPractice() {
           </ul>
         </aside>
 
-        <div>
+        <div className="min-w-0">
           <div className="panel-interactive animate-rise-delay rounded-2xl p-4 shadow-glow sm:p-6">
             <GlossToolbar
               className="mb-4 border-b border-[var(--line)] pb-3"
@@ -426,7 +437,7 @@ export function WritingPractice() {
                 <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-mist">
                   French
                 </p>
-                <p className="brand-display mt-2 text-3xl font-bold text-citrus sm:text-4xl">
+                <p className="brand-display mt-2 break-words text-3xl font-bold text-citrus sm:text-4xl">
                   <HoverSaveWords
                     text={result.corrected}
                     glossEnabled={glossOn}
@@ -460,39 +471,102 @@ export function WritingPractice() {
                 )}
               </div>
 
-              {result.issues.length > 0 && (
-                <ul className="space-y-3">
-                  {result.issues.map((issue, i) => (
-                    <li
-                      key={`${issue.original}-${i}`}
-                      className="panel-interactive rounded-xl px-4 py-3"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-ink-3 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-citrus">
-                          {typeLabel[issue.type] || issue.type}
-                        </span>
-                        {issue.original && issue.suggestion && (
-                          <span className="text-sm text-mist">
-                            <span className="text-ember/90">{issue.original}</span>
-                            <span className="mx-2 text-mist/40">→</span>
-                            <span className="text-paper">
-                              <HoverSaveWords
-                                text={issue.suggestion}
-                                glossEnabled={glossOn}
-                                pronunciationEnabled={pronOn}
-                                onSaved={(_w, msg) => setAnkiMsg(msg)}
-                                onError={(msg) => setAnkiMsg(msg)}
-                              />
-                            </span>
+              {wordTips.length > 0 && (
+                <section aria-labelledby="word-tips-heading">
+                  <h3
+                    id="word-tips-heading"
+                    className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-mist"
+                  >
+                    Word tips
+                  </h3>
+                  <ul className="space-y-3">
+                    {wordTips.map((issue, i) => (
+                      <li
+                        key={`word-${issue.original}-${i}`}
+                        className="panel-interactive rounded-xl px-4 py-3"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-ink-3 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-citrus">
+                            {typeLabel[issue.type] || issue.type}
                           </span>
-                        )}
-                      </div>
-                      <p className="mt-2 text-sm leading-relaxed text-mist">
-                        {issue.explanation}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
+                          {issue.original && issue.suggestion && (
+                            <span className="text-sm text-mist">
+                              <span className="text-ember/90">{issue.original}</span>
+                              <span className="mx-2 text-mist/40">→</span>
+                              <span className="text-paper">
+                                <HoverSaveWords
+                                  text={issue.suggestion}
+                                  glossEnabled={glossOn}
+                                  pronunciationEnabled={pronOn}
+                                  onSaved={(_w, msg) => setAnkiMsg(msg)}
+                                  onError={(msg) => setAnkiMsg(msg)}
+                                />
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-2 text-sm leading-relaxed text-mist">
+                          {issue.explanation}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {grammarNotes.length > 0 && (
+                <section
+                  aria-labelledby="grammar-notes-heading"
+                  className="panel-interactive rounded-2xl p-4 sm:p-5"
+                >
+                  <div className="mb-3 flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                    <h3
+                      id="grammar-notes-heading"
+                      className="text-xs font-semibold uppercase tracking-[0.18em] text-mist"
+                    >
+                      Grammar notes
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setGrammarChatOpen(true)}
+                      className="min-h-11 w-full rounded-full border border-citrus/40 bg-citrus/10 px-4 py-2 text-sm font-semibold text-citrus hover:bg-citrus/20 sm:w-auto"
+                    >
+                      Ask Plume about these notes
+                    </button>
+                  </div>
+                  <ul className="space-y-3">
+                    {grammarNotes.map((issue, i) => (
+                      <li
+                        key={`grammar-${issue.original}-${i}`}
+                        className="rounded-xl border border-[var(--line)] px-4 py-3"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-ink-3 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-citrus">
+                            {typeLabel[issue.type] || issue.type}
+                          </span>
+                          {issue.original && issue.suggestion && (
+                            <span className="text-sm text-mist">
+                              <span className="text-ember/90">{issue.original}</span>
+                              <span className="mx-2 text-mist/40">→</span>
+                              <span className="text-paper">
+                                <HoverSaveWords
+                                  text={issue.suggestion}
+                                  glossEnabled={glossOn}
+                                  pronunciationEnabled={pronOn}
+                                  onSaved={(_w, msg) => setAnkiMsg(msg)}
+                                  onError={(msg) => setAnkiMsg(msg)}
+                                />
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-2 text-sm leading-relaxed text-mist">
+                          {issue.explanation}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
 
               <p className="text-[11px] text-mist/45">
@@ -502,6 +576,15 @@ export function WritingPractice() {
           )}
         </div>
       </div>
+      {result && (
+        <GrammarChatPopup
+          open={grammarChatOpen}
+          notes={grammarNotes}
+          original={result.original}
+          corrected={result.corrected}
+          onClose={() => setGrammarChatOpen(false)}
+        />
+      )}
     </section>
   );
 }

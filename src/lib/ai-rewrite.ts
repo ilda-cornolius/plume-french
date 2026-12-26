@@ -191,13 +191,19 @@ const WENT_PLACES: {
   },
 ];
 
-function wentNotes(placeEn: string, dest: string): RewriteIssue[] {
+function wentNotes(
+  placeEn: string,
+  dest: string,
+  plural: boolean
+): RewriteIssue[] {
   return [
     {
-      type: "vocabulary",
-      original: "went",
-      suggestion: "suis allé(e)",
-      explanation: "Past of « aller »: je suis allé / allée.",
+      type: "grammar",
+      original: plural ? "we went" : "i went",
+      suggestion: plural ? "nous sommes allé(e)s" : "je suis allé(e)",
+      explanation: plural
+        ? "Verbs of movement like aller use être: nous sommes allé(e)s."
+        : "Verbs of movement like aller use être: je suis allé / allée.",
     },
     {
       type: "vocabulary",
@@ -247,7 +253,7 @@ function matchWentPhrase(original: string): PhraseHit | null {
   return {
     corrected: `${verb} ${hit.dest}${timeFr}.`,
     intent,
-    notes: wentNotes(hit.en, hit.dest),
+    notes: wentNotes(hit.en, hit.dest, plural),
   };
 }
 
