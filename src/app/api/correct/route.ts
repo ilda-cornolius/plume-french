@@ -7,6 +7,7 @@ import {
 } from "@/lib/ai-rewrite";
 import {
   attachRateCookie,
+  consumePaidLlmQuota,
   resolvePracticeCaller,
 } from "@/lib/api-guard";
 import { getProviderStatus } from "@/lib/llm";
@@ -26,7 +27,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     }
 
-    const result = gate.paid
+    const canUsePaidModel =
+      gate.paid &&
+      aiConfigured() &&
+      consumePaidLlmQuota(gate.owner.ownerId);
+    if (gate.paid && aiConfigured() && !canUsePaidModel) {
+      return NextResponse.json(
+        { error: "Too many requests — try again shortly." },
+        { status: 429 }
+      );
+    }
+    const result = canUsePaidModel
       ? await rewriteToFrench(parsed.data.text)
       : localAiRewrite(parsed.data.text.trim() || parsed.data.text);
     const status = getProviderStatus();

@@ -117,6 +117,9 @@ async function fetchWordInfo(
       context: context.slice(0, 400),
     }),
   });
+  if (!res.ok) {
+    throw new Error("Gloss lookup failed");
+  }
   const data = await res.json();
   const next: Record<string, WordInfo> = { ...fromCache };
 

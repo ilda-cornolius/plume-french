@@ -4,10 +4,18 @@ type Props = {
   enabled: boolean;
   onChange: (next: boolean) => void;
   className?: string;
+  onLabel?: string;
+  offLabel?: string;
 };
 
 /** Clear on/off control for English under French (FL-12). */
-export function GlossToggle({ enabled, onChange, className }: Props) {
+export function GlossToggle({
+  enabled,
+  onChange,
+  className,
+  onLabel = "EN under FR: On",
+  offLabel = "EN under FR: Off",
+}: Props) {
   return (
     <button
       type="button"
@@ -43,7 +51,7 @@ export function GlossToggle({ enabled, onChange, className }: Props) {
         />
       </span>
       <span className="pointer-events-none">
-        {enabled ? "EN under FR: On" : "EN under FR: Off"}
+        {enabled ? onLabel : offLabel}
       </span>
     </button>
   );

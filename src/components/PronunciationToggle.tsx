@@ -4,10 +4,18 @@ type Props = {
   enabled: boolean;
   onChange: (next: boolean) => void;
   className?: string;
+  onLabel?: string;
+  offLabel?: string;
 };
 
 /** On/off for English sound-alike pronunciation (FL-13/15). */
-export function PronunciationToggle({ enabled, onChange, className }: Props) {
+export function PronunciationToggle({
+  enabled,
+  onChange,
+  className,
+  onLabel = "Pronunciation: On",
+  offLabel = "Pronunciation: Off",
+}: Props) {
   return (
     <button
       type="button"
@@ -43,7 +51,7 @@ export function PronunciationToggle({ enabled, onChange, className }: Props) {
         />
       </span>
       <span className="pointer-events-none">
-        {enabled ? "Pronunciation: On" : "Pronunciation: Off"}
+        {enabled ? onLabel : offLabel}
       </span>
     </button>
   );

@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { attachRateCookie, resolvePracticeCaller } from "@/lib/api-guard";
+import {
+  attachRateCookie,
+  consumePaidLlmQuota,
+  resolvePracticeCaller,
+} from "@/lib/api-guard";
 import { chatCompletion, getProviderStatus } from "@/lib/llm";
 import {
   infoManyLocal,
@@ -71,7 +75,9 @@ export async function POST(req: Request) {
     }
 
     const status = getProviderStatus();
-    if (!gate.paid || !status.configured) {
+    const paidLlmReady =
+      gate.paid && status.configured && consumePaidLlmQuota(gate.owner.ownerId);
+    if (!paidLlmReady) {
       for (const w of missingEn) glosses[w] = localGloss(w) || "…";
       for (const w of missingIpa) {
         pronunciations[w] = localIpa(w) || "";
@@ -82,7 +88,9 @@ export async function POST(req: Request) {
         source: "local",
         configured: false,
         message: gate.paid
-          ? "Set GEMINI_API_KEY for fuller glosses & say-it spellings."
+          ? status.configured
+            ? "Using on-device glosses while the AI model is busy."
+            : "Set GEMINI_API_KEY for fuller glosses & say-it spellings."
           : "Using on-device glosses. Sign in for Gemini glosses.",
       });
       return attachRateCookie(res, gate.newRateCookie);
