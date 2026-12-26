@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
+import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 import { normalizeSay } from "@/lib/fr-gloss";
 
 type WordInfo = { en: string; ipa: string };
@@ -48,8 +50,8 @@ function isSaveableWord(w: string): boolean {
   return true;
 }
 
-const CARD_EST_W = 192;
-const CARD_EST_H = 240;
+const CARD_EST_W = 220;
+const CARD_EST_H = 320;
 const CARD_GAP = 8;
 const CARD_MARGIN = 12;
 
@@ -281,9 +283,16 @@ export function HoverSaveWords({
     const onMove = () => repositionCard();
     window.addEventListener("resize", onMove);
     window.addEventListener("scroll", onMove, true);
+    const card = cardRef.current;
+    const observer =
+      card && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => repositionCard())
+        : null;
+    if (card && observer) observer.observe(card);
     return () => {
       window.removeEventListener("resize", onMove);
       window.removeEventListener("scroll", onMove, true);
+      observer?.disconnect();
     };
   }, [active, repositionCard]);
 
@@ -330,7 +339,7 @@ export function HoverSaveWords({
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({
-            deckName: "Plume · Appris",
+            deckName: readAnkiSaveDeck(),
             cards: [
               {
                 front: word,
@@ -440,7 +449,7 @@ export function HoverSaveWords({
             ref={cardRef}
             role="dialog"
             aria-label={`Save ${active.word} to Anki`}
-            className="pointer-events-auto fixed z-[400] max-w-[min(18rem,calc(100vw-1.5rem))] rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow"
+            className="pointer-events-auto fixed z-[400] max-w-[min(20rem,calc(100vw-1.5rem))] rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow"
             style={{
               left: coords?.left ?? 0,
               top: coords?.top ?? 0,
@@ -484,6 +493,7 @@ export function HoverSaveWords({
                 {active.ipa || infoOf(active.word).ipa || "…"}
               </p>
             </div>
+            <AnkiSaveDeckPicker compact className="mb-2 text-left" />
             <button
               type="button"
               disabled={busy}
@@ -496,7 +506,7 @@ export function HoverSaveWords({
               }
               className="min-h-10 w-full whitespace-nowrap rounded-full bg-citrus px-3 py-2 text-xs font-semibold text-ink hover:bg-citrus-dim disabled:opacity-50"
             >
-              {busy ? "Saving…" : "Save to Anki · Appris"}
+              {busy ? "Saving…" : "Save to Anki"}
             </button>
           </div>,
           document.body

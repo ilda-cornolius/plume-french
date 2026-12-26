@@ -1,6 +1,6 @@
 import { sql } from "@/lib/db";
 
-export type ConversationKind = "chat" | "writing";
+export type ConversationKind = "chat" | "writing" | "cahier";
 
 export type ConversationSummary = {
   id: string;
@@ -65,7 +65,9 @@ function titleFromMessages(
 ): string {
   const firstUser = messages.find((m) => m.role === "user")?.content?.trim();
   if (!firstUser) {
-    return kind === "writing" ? "Writing practice" : "New chat";
+    if (kind === "writing") return "Writing practice";
+    if (kind === "cahier") return "New cahier chat";
+    return "New chat";
   }
   const oneLine = firstUser.replace(/\s+/g, " ").slice(0, 48);
   return oneLine.length < firstUser.replace(/\s+/g, " ").length
@@ -167,7 +169,13 @@ export async function createConversation(
   }
 
   const id = crypto.randomUUID();
-  const t = title || (kind === "writing" ? "Writing practice" : "New chat");
+  const t =
+    title ||
+    (kind === "writing"
+      ? "Writing practice"
+      : kind === "cahier"
+        ? "New cahier chat"
+        : "New chat");
   await sql(
     `insert into conversations (id, owner_id, kind, title)
      values ($1, $2, $3, $4)`,
@@ -271,7 +279,11 @@ export async function appendMessages(
   const detail = await getConversation(ownerId, conversationId);
   if (!detail) return null;
 
-  if (existing[0].title === "New chat" || existing[0].title === "Writing practice") {
+  if (
+    existing[0].title === "New chat" ||
+    existing[0].title === "Writing practice" ||
+    existing[0].title === "New cahier chat"
+  ) {
     const title = titleFromMessages(
       existing[0].kind as ConversationKind,
       detail.messages
