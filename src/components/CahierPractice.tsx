@@ -772,15 +772,15 @@ export function CahierPractice() {
       </div>
 
       <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-4">
-        <aside className="panel-interactive flex min-w-0 flex-col gap-3 rounded-2xl p-3 lg:max-h-[78vh]">
+        <aside className="panel-interactive flex min-w-0 flex-col gap-3 rounded-2xl p-3 lg:max-h-[78vh] lg:overflow-hidden">
           <button
             type="button"
             onClick={() => void startNewChat()}
-            className="min-h-11 w-full rounded-full bg-citrus px-3 py-2.5 text-sm font-semibold text-ink hover:bg-citrus-dim"
+            className="min-h-11 w-full shrink-0 rounded-full bg-citrus px-3 py-2.5 text-sm font-semibold text-ink hover:bg-citrus-dim"
           >
             New chat
           </button>
-          <div>
+          <div className="lg:shrink-0">
             <p className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50">
               Past chats
             </p>
@@ -818,11 +818,11 @@ export function CahierPractice() {
               )}
             </ul>
           </div>
-          <div>
+          <div className="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
             <p className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50">
               Saved decks
             </p>
-            <ul className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-y-auto">
+            <ul className="flex gap-2 overflow-x-auto pb-1 lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-1 lg:overflow-y-auto">
               {decks.map((d) => (
                 <li key={d.id} className="group relative w-[11.5rem] shrink-0 lg:w-auto">
                   <button
