@@ -9,6 +9,12 @@ import {
   writePronunciationEnabled,
 } from "@/components/HoverSaveWords";
 import { GlossToolbar } from "@/components/GlossToolbar";
+import {
+  deleteChatLog,
+  getChatLog,
+  listChatLogsBySource,
+  upsertChatLog,
+} from "@/lib/chat-log";
 
 type Correction = {
   original: string;
@@ -91,6 +97,39 @@ function engineCopy(opts: {
   };
 }
 
+function parlerTitle(msgs: Msg[]): string {
+  const firstUser = msgs.find((m) => m.role === "user")?.content.trim();
+  if (!firstUser) return "New chat";
+  const oneLine = firstUser.replace(/\s+/g, " ").slice(0, 48);
+  return oneLine.length < firstUser.replace(/\s+/g, " ").length
+    ? `${oneLine}…`
+    : oneLine;
+}
+
+function saveParlerLog(id: string, msgs: Msg[]): void {
+  upsertChatLog({
+    id,
+    source: "parler",
+    title: parlerTitle(msgs),
+    messages: msgs.map((m) => ({
+      role: m.role,
+      content: m.content,
+      correction: m.correction || null,
+    })),
+  });
+}
+
+function parlerHistoryFromDevice(): ConvSummary[] {
+  return listChatLogsBySource("parler")
+    .filter((c) => c.messages.some((m) => m.role === "user"))
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      updatedAt: c.updatedAt,
+      preview: c.preview,
+    }));
+}
+
 function chatErrorMessage(status: number, fallback?: string): string {
   if (status === 429) {
     return "Too many messages just now. Wait a bit, then try again.";
@@ -152,8 +191,9 @@ export function ChatPractice() {
       });
       const data = await res.json();
       if (!res.ok) {
+        setHistory(parlerHistoryFromDevice());
         setHistoryError(
-          data.error || "Past chats could not be loaded. You can still talk."
+          "Chats stay on this device. Server history needs a database on the live site."
         );
         return;
       }
@@ -175,7 +215,10 @@ export function ChatPractice() {
         )
       );
     } catch {
-      setHistoryError("Past chats could not be loaded. You can still talk.");
+      setHistory(parlerHistoryFromDevice());
+      setHistoryError(
+        "Chats stay on this device. Server history needs a database on the live site."
+      );
     }
   }, []);
 
@@ -183,6 +226,11 @@ export function ChatPractice() {
     (id: string, msgs?: Msg[]) => {
       const run = async () => {
         const snapshot = msgs ?? messagesRef.current;
+        saveParlerLog(id, snapshot);
+        if (id.startsWith("local-")) {
+          setHistory(parlerHistoryFromDevice());
+          return;
+        }
         try {
           const res = await fetch(`/api/conversations/${id}`, {
             method: "PUT",
@@ -197,8 +245,17 @@ export function ChatPractice() {
             }),
           });
           if (res.ok) void refreshHistory();
+          else {
+            setHistory(parlerHistoryFromDevice());
+            setHistoryError(
+              "Chats stay on this device. Server history needs a database on the live site."
+            );
+          }
         } catch {
-          // keep chatting even if save fails
+          setHistory(parlerHistoryFromDevice());
+          setHistoryError(
+            "Chats stay on this device. Server history needs a database on the live site."
+          );
         }
       };
       persistChain.current = persistChain.current.then(run, run);
@@ -220,16 +277,28 @@ export function ChatPractice() {
 
   const ensureConversation = useCallback(async (): Promise<string> => {
     if (conversationId) return conversationId;
-    const res = await fetch("/api/conversations", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "chat" }),
-    });
-    const data = await res.json();
-    const id = data.conversation?.id as string;
-    setConversationId(id);
-    return id;
+    try {
+      const res = await fetch("/api/conversations", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "chat" }),
+      });
+      const data = await res.json();
+      const id = data.conversation?.id as string | undefined;
+      if (res.ok && id) {
+        setConversationId(id);
+        return id;
+      }
+    } catch {
+      // device fallback
+    }
+    const localId = `local-${crypto.randomUUID()}`;
+    setConversationId(localId);
+    setHistoryError(
+      "Chats stay on this device. Server history needs a database on the live site."
+    );
+    return localId;
   }, [conversationId]);
 
   useEffect(() => {
@@ -264,13 +333,26 @@ export function ChatPractice() {
         const listData = await listRes.json();
         if (cancelled) return;
         if (!listRes.ok) {
+          const localItems = parlerHistoryFromDevice();
+          setHistory(localItems);
           setHistoryError(
-            listData.error ||
-              "Past chats could not be loaded. You can still talk."
+            "Chats stay on this device. Server history needs a database on the live site."
           );
-        } else {
-          setHistoryError(null);
+          if (localItems[0]) {
+            const chat = getChatLog(localItems[0].id);
+            if (chat) {
+              setConversationId(chat.id);
+              const restored: Msg[] = chat.messages.map((m) => ({
+                role: m.role,
+                content: m.content,
+                correction: m.correction || null,
+              }));
+              setMessages(restored.length ? restored : [GREETING]);
+            }
+          }
+          return;
         }
+        setHistoryError(null);
         if (listData.ownerLabel) setOwnerLabel(listData.ownerLabel);
         const items: ConvSummary[] = (listData.conversations || []).map(
           (c: ConvSummary) => c
@@ -319,7 +401,23 @@ export function ChatPractice() {
           }
         }
       } catch {
-        setHistoryError("Past chats could not be loaded. You can still talk.");
+        const localItems = parlerHistoryFromDevice();
+        setHistory(localItems);
+        setHistoryError(
+          "Chats stay on this device. Server history needs a database on the live site."
+        );
+        if (localItems[0]) {
+          const chat = getChatLog(localItems[0].id);
+          if (chat) {
+            setConversationId(chat.id);
+            const restored: Msg[] = chat.messages.map((m) => ({
+              role: m.role,
+              content: m.content,
+              correction: m.correction || null,
+            }));
+            setMessages(restored.length ? restored : [GREETING]);
+          }
+        }
       } finally {
         if (!cancelled) setHydrating(false);
       }
@@ -361,18 +459,42 @@ export function ChatPractice() {
       });
       const data = await res.json();
       const id = data.conversation?.id as string | undefined;
-      if (id) {
+      if (res.ok && id) {
         setConversationId(id);
         await persistMessages(id, [GREETING]);
         await refreshHistory();
+        return;
       }
     } catch {
-      setConversationId(null);
-      setHistoryError("A new chat could not be saved. You can still talk.");
+      // device fallback
     }
+    const localId = `local-${crypto.randomUUID()}`;
+    setConversationId(localId);
+    saveParlerLog(localId, [GREETING]);
+    setHistory(parlerHistoryFromDevice());
+    setHistoryError(
+      "Chats stay on this device. Server history needs a database on the live site."
+    );
   }
 
   async function openConversation(id: string) {
+    if (id.startsWith("local-")) {
+      const chat = getChatLog(id);
+      if (!chat) {
+        setError("That chat could not be opened.");
+        return;
+      }
+      setConversationId(chat.id);
+      const restored: Msg[] = chat.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+        correction: m.correction || null,
+      }));
+      setMessages(restored.length ? restored : [GREETING]);
+      setAnkiHint(null);
+      setError(null);
+      return;
+    }
     try {
       const res = await fetch(`/api/conversations/${id}`, {
         credentials: "include",
@@ -380,6 +502,18 @@ export function ChatPractice() {
       const data = await res.json();
       const conv = data.conversation;
       if (!conv) {
+        const local = getChatLog(id);
+        if (local) {
+          setConversationId(local.id);
+          setMessages(
+            local.messages.map((m) => ({
+              role: m.role,
+              content: m.content,
+              correction: m.correction || null,
+            }))
+          );
+          return;
+        }
         setError("That chat could not be opened. Try another one.");
         return;
       }
@@ -408,17 +542,21 @@ export function ChatPractice() {
   }
 
   async function removeConversation(id: string) {
+    deleteChatLog(id);
     try {
-      await fetch(`/api/conversations/${id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
+      if (!id.startsWith("local-")) {
+        await fetch(`/api/conversations/${id}`, {
+          method: "DELETE",
+          credentials: "include",
+        });
+      }
       if (conversationId === id) {
         await startNewChat();
       } else {
         await refreshHistory();
       }
     } catch {
+      setHistory(parlerHistoryFromDevice());
       setHistoryError("That chat could not be deleted.");
     }
   }
@@ -477,7 +615,10 @@ export function ChatPractice() {
       ];
       setMessages(withReply);
       messagesRef.current = withReply;
-      if (id) schedulePersist(id, withReply);
+      if (id) {
+        saveParlerLog(id, withReply);
+        schedulePersist(id, withReply);
+      }
       if (data.provider) setProvider(data.provider);
     } catch (err) {
       const message =

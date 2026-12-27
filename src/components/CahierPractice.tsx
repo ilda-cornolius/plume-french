@@ -30,6 +30,7 @@ import {
   type CahierMessage,
   type LocalDeck,
 } from "@/lib/cahier-store";
+import { upsertChatLog } from "@/lib/chat-log";
 
 type ConvSummary = {
   id: string;
@@ -172,7 +173,20 @@ export function CahierPractice() {
 
   const persistMessages = useCallback(
     async (id: string, msgs: CahierMessage[]) => {
-      saveLocalCahierChat(id, msgs);
+      const saved = saveLocalCahierChat(id, msgs);
+      upsertChatLog({
+        id,
+        source: "cahier",
+        title: saved.title,
+        createdAt: saved.createdAt,
+        updatedAt: saved.updatedAt,
+        messages: msgs.map((m) => ({
+          role: m.role,
+          content: m.content,
+          original: m.original,
+          intent: m.intent,
+        })),
+      });
       if (id.startsWith("local-")) {
         refreshLocalLists();
         return;

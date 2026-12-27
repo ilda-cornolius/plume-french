@@ -9,6 +9,7 @@ const links = [
   { href: "/", label: "Écrire" },
   { href: "/chat", label: "Parler" },
   { href: "/cahier", label: "Cahier" },
+  { href: "/notes", label: "Grammar notes" },
   { href: "/decks", label: "Anki" },
   { href: "/review", label: "Réviser" },
 ];
@@ -17,7 +18,7 @@ export function SiteNav() {
   const pathname = usePathname();
 
   return (
-    <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-5 lg:px-8 lg:py-6">
+    <header className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-5 lg:px-8 lg:py-6">
       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         <Link href="/" className="group flex items-baseline gap-2">
           <span className="brand-display text-[1.35rem] font-extrabold tracking-tight text-paper sm:text-3xl lg:text-4xl">
