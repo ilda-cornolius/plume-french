@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
+import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 import {
   collectSavedChats,
   dayContentHash,
@@ -13,6 +15,7 @@ import {
   type DaySummaryCache,
 } from "@/lib/chat-log";
 import { ON_DEVICE_SUMMARY_NOTICE } from "@/lib/grammar-day-summary";
+import { cardsFromDayNotes } from "@/lib/grammar-notes-anki";
 
 type ServerMessage = {
   role: string;
@@ -106,6 +109,8 @@ export function GrammarNotes() {
   const [summarizing, setSummarizing] = useState<string | null>(null);
   const [deviceOnly, setDeviceOnly] = useState(false);
   const [openChat, setOpenChat] = useState<string | null>(null);
+  const [savingDay, setSavingDay] = useState<string | null>(null);
+  const [saveNote, setSaveNote] = useState<Record<string, string>>({});
 
   const summarizeDay = useCallback(async (group: DayGroup) => {
     const hash = dayContentHash(group.chats);
@@ -205,6 +210,53 @@ export function GrammarNotes() {
     };
   }, [summarizeDay]);
 
+  async function saveDayToAnki(group: DayGroup) {
+    const summary = summaries[group.day]?.summary || "";
+    const cards = cardsFromDayNotes(group.chats, summary);
+    if (!cards.length) {
+      setSaveNote((prev) => ({
+        ...prev,
+        [group.day]: "No grammar points, corrections, or phrases to save yet.",
+      }));
+      return;
+    }
+    setSavingDay(group.day);
+    setSaveNote((prev) => ({ ...prev, [group.day]: "" }));
+    try {
+      const res = await fetch("/api/anki/add-notes", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deckName: readAnkiSaveDeck(),
+          cards,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setSaveNote((prev) => ({
+          ...prev,
+          [group.day]: data.needsConnect
+            ? "Connect AnkiWeb on the Anki page first, then save again."
+            : data.error || "Upload failed",
+        }));
+        return;
+      }
+      setSaveNote((prev) => ({
+        ...prev,
+        [group.day]:
+          data.message || `Saved ${data.added} card(s) to AnkiWeb.`,
+      }));
+    } catch {
+      setSaveNote((prev) => ({
+        ...prev,
+        [group.day]: "Could not reach Anki upload endpoint.",
+      }));
+    } finally {
+      setSavingDay((current) => (current === group.day ? null : current));
+    }
+  }
+
   return (
     <section className="mx-auto flex w-full max-w-5xl min-w-0 flex-col px-3 pb-[max(4rem,env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-3 lg:px-8">
       <div className="mb-4 max-w-3xl">
@@ -224,6 +276,7 @@ export function GrammarNotes() {
             ? "This site has no database for chat history, so logs and summaries stay on this device."
             : "A copy of each chat stays on this device. Saved history is also loaded when the site has a database."}
         </p>
+        <AnkiSaveDeckPicker className="mt-3" />
       </div>
 
       {loading && (
@@ -278,6 +331,25 @@ export function GrammarNotes() {
                       </p>
                     )}
                   </>
+                )}
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <button
+                    type="button"
+                    onClick={() => void saveDayToAnki(group)}
+                    disabled={savingDay === group.day || (!summary && summarizing === group.day)}
+                    className="min-h-11 rounded-full border border-citrus/40 bg-citrus/10 px-4 py-2 text-sm font-semibold text-citrus hover:bg-citrus/20 disabled:opacity-40"
+                    data-testid={`save-grammar-day-${group.day}`}
+                  >
+                    {savingDay === group.day
+                      ? "Saving…"
+                      : "Save day’s notes to Anki"}
+                  </button>
+                </div>
+                <AnkiSaveDeckPicker compact className="mt-3" />
+                {saveNote[group.day] && (
+                  <p className="mt-2 text-sm text-mist" role="status">
+                    {saveNote[group.day]}
+                  </p>
                 )}
               </div>
 
