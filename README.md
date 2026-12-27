@@ -39,12 +39,13 @@ Until these are set, the nav shows “Google login off”; the rest of the app s
 
 ## Features
 
-- **Écrire** — Franglais → French (Gemini); XP / levels / streaks; **Save to AnkiWeb**; past sessions restored
+- **Écrire** — Franglais → French (Gemini); XP / levels / streaks; **Save phrase to AnkiWeb** uses the remembered deck; past sessions restored
 - **Parler** — conversation chat (Gemini) with **server-side history** (Postgres on publish / PGlite locally)
-- **Hover → Anki** — hover (or tap) a word → save to `Plume · Appris`
+- **Cahier** — mixed French/English chat with rewrite, word help, saved history, next-topic prompts, and a new in-app deck from the conversation. AnkiWeb save uses the remembered deck. If the live site has no database, Cahier history and decks stay on the device.
+- **Hover → Anki** — hover (or tap) a word → pick an Anki deck, then save. The chosen deck name is remembered for later saves.
 - **EN under FR** — toggle English glosses under French words
 - **Pronunciation** — toggle English sound-alikes (e.g. bohn-ZHOOR) under words / hover
-- **Anki** — AnkiWeb connect / refresh / upload to `Plume · Appris`
+- **Anki** — AnkiWeb connect / refresh / upload. Clicking a deck remembers it as the save target for later rewrite, word, and Cahier saves.
 - **PWA** — installable on Android Chrome (Add to Home Screen) via `manifest.webmanifest` + service worker
 - **Google login** — Auth.js (NextAuth v5); chats keyed by Cursor identity → Google → cookie
 
@@ -98,6 +99,7 @@ Custom domain `lune.global`: add it under the Vercel project **Settings → Doma
 - `cursor-app.json` + `migrations/001_conversations.sql` → hosted Postgres (`DATABASE_URL`)
 - Local/dev: in-memory PGlite (no setup). Build runs `node scripts/migrate.mjs` when `DATABASE_URL` is set.
 - Vercel: `DATABASE_URL` is required for conversation storage.
+- Cahier reuses that conversation store (`kind=cahier`) and `learner_decks`. Without a database, Cahier keeps working history and decks in the browser.
 
 ## Stack
 

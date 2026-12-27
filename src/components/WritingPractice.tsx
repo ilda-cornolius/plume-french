@@ -12,6 +12,8 @@ import {
 } from "@/components/HoverSaveWords";
 import { GlossToolbar } from "@/components/GlossToolbar";
 import { GrammarChatPopup } from "@/components/GrammarChatPopup";
+import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
+import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 
 type Issue = {
   type: string;
@@ -259,7 +261,7 @@ export function WritingPractice() {
       const res = await fetch("/api/anki/add-notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cards, deckName: "Plume · Appris" }),
+        body: JSON.stringify({ cards, deckName: readAnkiSaveDeck() }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -464,6 +466,7 @@ export function WritingPractice() {
                     {savingAnki ? "Uploading…" : "Save phrase to AnkiWeb"}
                   </button>
                 </div>
+                <AnkiSaveDeckPicker className="mt-3" />
                 {ankiMsg && (
                   <p className="mt-3 text-sm text-mist" role="status">
                     {ankiMsg}

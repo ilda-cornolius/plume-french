@@ -8,6 +8,7 @@ import { AuthButton } from "@/components/AuthButton";
 const links = [
   { href: "/", label: "Écrire" },
   { href: "/chat", label: "Parler" },
+  { href: "/cahier", label: "Cahier" },
   { href: "/decks", label: "Anki" },
   { href: "/review", label: "Réviser" },
 ];
@@ -29,14 +30,14 @@ export function SiteNav() {
         <LevelBadge />
       </div>
       <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:flex-none sm:gap-3">
-        <nav className="flex min-w-0 items-center gap-0.5 rounded-full border border-[var(--line)] bg-ink-2/50 p-0.5 backdrop-blur-md sm:gap-1 sm:p-1.5">
+        <nav className="flex min-w-0 flex-wrap items-center justify-end gap-0.5 rounded-full border border-[var(--line)] bg-ink-2/50 p-0.5 backdrop-blur-md sm:flex-nowrap sm:gap-1 sm:overflow-x-auto sm:p-1.5">
           {links.map((l) => {
             const active = pathname === l.href;
             return (
               <Link
                 key={l.href}
                 href={l.href}
-                className={`min-h-9 shrink-0 rounded-full px-2.5 py-1.5 text-xs font-medium transition sm:min-h-10 sm:px-4 sm:py-2 sm:text-sm lg:px-5 lg:text-base ${
+                className={`min-h-9 shrink-0 rounded-full px-2 py-1.5 text-[11px] font-medium transition sm:min-h-10 sm:px-3 sm:py-2 sm:text-sm lg:px-4 lg:text-base ${
                   active
                     ? "bg-citrus text-ink"
                     : "text-mist hover:text-paper"

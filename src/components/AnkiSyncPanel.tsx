@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import type { AnkiCollectionData } from "@/lib/ankiweb";
+import {
+  readAnkiSaveDeck,
+  writeAnkiSaveDeck,
+  writeCachedAnkiDeckNames,
+} from "@/lib/anki-save-deck";
 
 type SyncResponse = {
   connected: boolean;
@@ -33,6 +38,7 @@ export function AnkiSyncPanel() {
   const [data, setData] = useState<SyncResponse | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedDeck, setSelectedDeck] = useState<string | null>(null);
+  const [saveDeck, setSaveDeck] = useState("Plume · Appris");
   const [pending, startTransition] = useTransition();
   const [connecting, setConnecting] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -69,6 +75,7 @@ export function AnkiSyncPanel() {
           connectedAt: json.connectedAt || null,
           endpoint: null,
         });
+        writeCachedAnkiDeckNames(json.collection.decks.map((d) => d.name));
         if (json.collection.decks[0]) {
           setSelectedDeck((prev) => prev || json.collection.decks[0].name);
         }
@@ -79,6 +86,7 @@ export function AnkiSyncPanel() {
   }, []);
 
   useEffect(() => {
+    setSaveDeck(readAnkiSaveDeck());
     (async () => {
       await loadStatus();
       refresh();
@@ -309,12 +317,18 @@ export function AnkiSyncPanel() {
         </div>
 
         <div className="animate-rise-late space-y-4">
+          <p className="text-sm text-mist" data-testid="anki-save-deck-name">
+            Saving cards to: <span className="font-semibold text-citrus">{saveDeck}</span>
+          </p>
           <div className="flex flex-wrap gap-2">
             {(data?.collection.decks ?? []).map((d) => (
               <button
                 key={d.id}
                 type="button"
-                onClick={() => setSelectedDeck(d.name)}
+                onClick={() => {
+                  setSelectedDeck(d.name);
+                  setSaveDeck(writeAnkiSaveDeck(d.name));
+                }}
                 className={`rounded-full border px-3 py-1.5 text-sm transition ${
                   selectedDeck === d.name
                     ? "border-citrus bg-citrus/15 text-citrus"
