@@ -333,8 +333,21 @@ export function HoverSaveWords({
       if (busy) return;
       setBusy(true);
       setFlash(null);
-      const meaning = en && en !== "…" ? en : infoOf(word).en;
-      const pron = ipa || infoOf(word).ipa;
+      let meaning = en && en !== "…" ? en : infoOf(word).en;
+      let pron = ipa || infoOf(word).ipa;
+      if (!meaning || meaning === "…" || !pron) {
+        try {
+          const map = await fetchWordInfo([word], text);
+          const info = map[word];
+          if (info) {
+            setInfos((prev) => ({ ...prev, ...map }));
+            if (info.en && info.en !== "…") meaning = info.en;
+            if (info.ipa) pron = info.ipa;
+          }
+        } catch {
+          // keep whatever the popup already has
+        }
+      }
       const studyMeaning =
         meaning && meaning !== "…" ? meaning : "English meaning";
       try {
