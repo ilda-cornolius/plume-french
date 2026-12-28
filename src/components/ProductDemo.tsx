@@ -22,7 +22,7 @@ const STEPS: Step[] = [
   {
     id: "hover",
     label: "Hover",
-    caption: "Tap any word for meaning and pronunciation.",
+    caption: "Tap any word to hear it and see the meaning.",
   },
   {
     id: "anki",
@@ -295,7 +295,7 @@ export function ProductHero() {
           </h1>
           <p className="mt-3 max-w-md text-pretty text-[0.95rem] leading-relaxed text-mist sm:mt-4 sm:text-lg lg:text-xl">
             Watch the walkthrough, then rewrite for real below — hover words for
-            meaning and pronunciation, save to Anki, keep talking on Parler.
+            hear words, see the meaning, save to Anki, keep talking on Parler.
           </p>
           <div className="mt-4 flex flex-wrap gap-2.5 sm:mt-6 sm:gap-3">
             <a

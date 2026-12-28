@@ -10,6 +10,7 @@ import {
 } from "@/components/HoverSaveWords";
 import { GlossToolbar } from "@/components/GlossToolbar";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
+import { HearFrench } from "@/components/HearFrench";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 import {
   deckTitleFromTurns,
@@ -866,7 +867,7 @@ export function CahierPractice() {
               glossOffLabel="Translation: Off"
               pronOnLabel="Pronunciation: On"
               pronOffLabel="Pronunciation: Off"
-              hint="Tap or hover a word for meaning and pronunciation. The card stays in front."
+              hint="Tap or hover a word to hear it, see the meaning, and save. The card stays in front."
               hintClassName="hidden sm:block"
               onGlossChange={(on) => {
                 setGlossOn(on);
@@ -903,6 +904,16 @@ export function CahierPractice() {
                         onSaved={(_w, msg) => setAnkiHint(msg)}
                         onError={(msg) => setAnkiHint(msg)}
                       />
+                      <div className="mt-2">
+                        <HearFrench
+                          text={m.content}
+                          label={
+                            m.role === "assistant" ? "Hear reply" : "Hear sentence"
+                          }
+                          compact
+                          tone={m.role === "user" ? "on-light" : "on-dark"}
+                        />
+                      </div>
                     </div>
                   </div>
                   {m.role === "user" &&
@@ -1037,6 +1048,9 @@ export function CahierPractice() {
                       />
                     </p>
                     <p className="mt-1 text-xs text-mist">{card.back}</p>
+                    <div className="mt-2">
+                      <HearFrench text={card.front} label="Hear" compact />
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -1066,7 +1080,7 @@ export function CahierPractice() {
                 {openDeck.cards.map((card) => {
                   const showBack = Boolean(flipped[card.id]);
                   return (
-                    <li key={card.id}>
+                    <li key={card.id} className="space-y-2">
                       <button
                         type="button"
                         onClick={() =>
@@ -1084,6 +1098,9 @@ export function CahierPractice() {
                           {showBack ? card.back : card.front}
                         </p>
                       </button>
+                      {!showBack && (
+                        <HearFrench text={card.front} label="Hear" compact />
+                      )}
                     </li>
                   );
                 })}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
+import { HearFrench } from "@/components/HearFrench";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 import { normalizeSay } from "@/lib/fr-gloss";
 
@@ -51,7 +52,7 @@ function isSaveableWord(w: string): boolean {
 }
 
 const CARD_EST_W = 220;
-const CARD_EST_H = 320;
+const CARD_EST_H = 390;
 const CARD_GAP = 8;
 const CARD_MARGIN = 12;
 
@@ -407,7 +408,7 @@ export function HoverSaveWords({
               e.stopPropagation();
               void openWord(t.value, e.currentTarget);
             }}
-            aria-label={`${t.value}${infoOf(t.value).en ? `: ${infoOf(t.value).en}` : ""}${infoOf(t.value).ipa ? ` (${infoOf(t.value).ipa})` : ""}. Meaning, pronunciation, save to Anki`}
+            aria-label={`${t.value}${infoOf(t.value).en ? `: ${infoOf(t.value).en}` : ""}${infoOf(t.value).ipa ? ` (${infoOf(t.value).ipa})` : ""}. Meaning, hear pronunciation, save to Anki`}
           >
             <span
               className={`leading-tight ${
@@ -492,6 +493,9 @@ export function HoverSaveWords({
               <p className="text-[11px] italic text-citrus/90">
                 {active.ipa || infoOf(active.word).ipa || "…"}
               </p>
+              <div className="flex justify-center pt-2">
+                <HearFrench text={active.word} label="Hear" compact />
+              </div>
             </div>
             <AnkiSaveDeckPicker compact className="mb-2 text-left" />
             <button

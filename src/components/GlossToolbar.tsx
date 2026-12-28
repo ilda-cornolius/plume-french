@@ -40,8 +40,8 @@ export function GlossToolbar({
       ? null
       : hint ??
         (pronOn
-          ? "Under-word say-it on · hover any word for meaning + pronunciation"
-          : "Under-word say-it off · hover still shows meaning + pronunciation");
+          ? "Under-word say-it on · hover any word to hear it, see the meaning, and save"
+          : "Under-word say-it off · hover still lets you hear the word and see the meaning");
 
   return (
     <div
