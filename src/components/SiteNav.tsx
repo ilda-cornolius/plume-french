@@ -21,7 +21,7 @@ export function SiteNav() {
   const meta = langMeta(lang);
 
   return (
-    <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-4 lg:px-8">
+    <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-3 py-2.5 sm:gap-2 sm:px-6 sm:py-3 lg:px-8">
       <div className="flex w-full min-w-0 items-center gap-2 sm:gap-3">
         <Link href="/" className="group flex items-baseline gap-2">
           <span className="brand-display text-[1.35rem] font-extrabold tracking-tight text-paper sm:text-3xl lg:text-4xl">
@@ -48,7 +48,7 @@ export function SiteNav() {
                 key={l.href}
                 href={l.href}
                 title={lang === "ja" ? l.hint : undefined}
-                className={`min-h-9 shrink-0 rounded-full px-2 py-1.5 text-[11px] font-medium transition sm:min-h-10 sm:px-3 sm:py-2 sm:text-sm lg:px-4 lg:text-base ${
+                className={`flex min-h-9 shrink-0 items-center rounded-full px-2 py-1.5 text-[11px] font-medium transition sm:min-h-10 sm:px-3 sm:py-2 sm:text-sm lg:px-4 lg:text-base ${
                   active
                     ? "bg-citrus text-ink"
                     : "text-mist hover:text-paper"

@@ -509,7 +509,7 @@ export function ChatPractice() {
     messages.length <= 1 && messages[0]?.role === "assistant" && !pending;
 
   return (
-    <section className="mx-auto flex h-[calc(100dvh-7rem)] w-full min-h-[34rem] max-w-6xl min-w-0 flex-col overflow-hidden px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 sm:h-[calc(100dvh-9rem)] sm:px-6 sm:pt-2 lg:px-8">
+    <section className="mx-auto flex h-[calc(100dvh-6.5rem)] w-full min-h-[38rem] max-w-6xl min-w-0 flex-col overflow-hidden px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 sm:h-[calc(100dvh-8rem)] sm:px-6 sm:pt-2 lg:px-8">
       <div className="mb-2 shrink-0">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="min-w-0">
@@ -517,7 +517,7 @@ export function ChatPractice() {
               Conversation
             </p>
             <h1 className="brand-display text-xl font-extrabold text-paper sm:text-3xl">
-              {isJa ? "Talk with Lune in Japanese" : "Talk with Lune"}
+              Talk with Lune
             </h1>
           </div>
           <p className="text-xs text-mist/70">
@@ -530,7 +530,7 @@ export function ChatPractice() {
           data-testid="chat-engine-status"
         >
           <p className="text-sm font-semibold text-paper">{engine.title}</p>
-          <p className="mt-0.5 text-xs leading-snug text-mist/80 sm:leading-relaxed">
+          <p className={`mt-0.5 text-xs leading-snug text-mist/80 sm:leading-relaxed ${isJa ? "max-sm:line-clamp-1" : ""}`}>
             {engine.detail}
           </p>
         </div>
@@ -748,7 +748,7 @@ export function ChatPractice() {
                   el.focus({ preventScroll: true });
                 });
               }}
-              placeholder={isJa ? "日本語で書いてください…" : "Écris en français…"}
+              placeholder={isJa ? "メッセージ…" : "Écris en français…"}
               className="pointer-events-auto relative z-50 min-h-[2.75rem] w-full min-w-0 flex-1 resize-none touch-manipulation select-text rounded-[1.75rem] border border-[var(--line)] bg-[#f4fafb] px-4 py-2.5 text-base leading-snug text-black outline-none placeholder:text-black/40 focus:border-citrus/50 sm:min-h-[3.25rem] sm:px-5 sm:py-3 sm:text-lg"
               style={{ WebkitUserSelect: "text", userSelect: "text" }}
             />
@@ -757,7 +757,7 @@ export function ChatPractice() {
               disabled={!canSend || pending}
               className="relative z-50 min-h-11 shrink-0 touch-manipulation rounded-full bg-citrus px-4 py-2.5 text-sm font-semibold text-ink hover:bg-citrus-dim disabled:opacity-40 sm:px-6 sm:py-3 sm:text-base"
             >
-              {isJa ? "Send 送信" : "Envoyer"}
+              {isJa ? "送信" : "Envoyer"}
             </button>
           </form>
           {isJa ? (

@@ -322,8 +322,8 @@ export function ProductHero() {
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.22em] text-citrus sm:mb-3 sm:text-sm">
             Lune
           </p>
-          <h1 className="brand-display text-balance text-[2.15rem] font-extrabold leading-[1.1] text-paper sm:text-5xl md:text-6xl lg:text-7xl">
-            {isJa ? "Mixed-up words." : "Messy Franglais."}
+          <h1 className={`brand-display text-balance font-extrabold leading-[1.1] text-paper ${isJa ? "text-[1.9rem] sm:text-5xl" : "text-[2.15rem] sm:text-5xl md:text-6xl lg:text-7xl"}`}>
+            {isJa ? "Your words." : "Messy Franglais."}
             <br />
             <span className="text-mist">{isJa ? "Clear Japanese." : "Clear French."}</span>
           </h1>

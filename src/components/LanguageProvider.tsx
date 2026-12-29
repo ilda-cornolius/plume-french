@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useSyncExternalStore } from "react";
+import { createContext, Fragment, useContext, useEffect, useSyncExternalStore } from "react";
 import {
   DEFAULT_LANG,
   LANGUAGES,
@@ -11,29 +11,42 @@ import {
 } from "@/lib/language";
 
 const EVENT = "lune-language";
-let memory: Lang = DEFAULT_LANG;
+const Initial = createContext<Lang>(DEFAULT_LANG);
+/** Language of the scope a component mounted in. */
+const Scoped = createContext<Lang | null>(null);
+let memory: Lang | null = null;
 
-export function readLanguage(): Lang {
+function writeCookie(lang: Lang) {
+  // Read by the root layout so the next page load renders in this language.
+  document.cookie = `${LANGUAGE_STORAGE_KEY}=${lang}; path=/; max-age=31536000; samesite=lax`;
+}
+
+function readLanguage(): Lang {
+  if (memory) return memory;
   try {
     return normalizeLang(localStorage.getItem(LANGUAGE_STORAGE_KEY));
   } catch {
-    return memory;
+    const hit = document.cookie.match(new RegExp(`(?:^|; )${LANGUAGE_STORAGE_KEY}=(\\w+)`));
+    return normalizeLang(hit?.[1]);
   }
 }
 
-export function setLanguage(lang: Lang) {
+function setLanguage(lang: Lang) {
   memory = lang;
+  writeCookie(lang);
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
   } catch {
-    // private mode: keep the choice for this visit
+    // private mode: the cookie and memory keep the choice
   }
   window.dispatchEvent(new Event(EVENT));
 }
 
 function subscribe(fn: () => void) {
   const onStorage = (e: StorageEvent) => {
-    if (e.key === LANGUAGE_STORAGE_KEY) fn();
+    if (e.key !== LANGUAGE_STORAGE_KEY) return;
+    memory = null;
+    fn();
   };
   window.addEventListener(EVENT, fn);
   window.addEventListener("storage", onStorage);
@@ -43,20 +56,33 @@ function subscribe(fn: () => void) {
   };
 }
 
+function useCurrent(): Lang {
+  const initial = useContext(Initial);
+  return useSyncExternalStore(subscribe, readLanguage, () => initial);
+}
+
+export function LanguageProvider({ initial, children }: { initial: Lang; children: React.ReactNode }) {
+  return <Initial.Provider value={initial}>{children}</Initial.Provider>;
+}
+
 /** The learning language. Capture it in closures so late writes stay in that language. */
 export function useLanguage(): Lang {
-  return useSyncExternalStore(subscribe, readLanguage, () => DEFAULT_LANG);
+  const scoped = useContext(Scoped);
+  const current = useCurrent();
+  return scoped ?? current;
 }
 
 /** Remounts page content per language so state never carries across. */
 export function LanguageScope({ children }: { children: React.ReactNode }) {
-  const lang = useLanguage();
+  const lang = useCurrent();
   useEffect(() => {
     document.documentElement.dataset.learn = lang;
-    document.documentElement.removeAttribute("data-learn-pending");
+    if (readLanguage() === lang) writeCookie(lang);
     document.title = `Lune — ${LANGUAGE_META[lang].name} writing practice`;
   }, [lang]);
-  return <Fragment key={lang}>{children}</Fragment>;
+  return <Scoped.Provider value={lang}>
+      <Fragment key={lang}>{children}</Fragment>
+    </Scoped.Provider>;
 }
 
 export function LanguageToggle() {

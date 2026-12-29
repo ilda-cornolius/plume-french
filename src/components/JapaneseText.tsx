@@ -5,6 +5,8 @@ import { localTokens, refinedTokens, wantsRefinement } from "@/lib/ja/client-glo
 import { furigana, hasJapanese, romajiToKana } from "@/lib/ja/kana";
 import type { JaToken } from "@/lib/ja/tokenizer";
 
+const NO_TOKENS: JaToken[] = [];
+
 export function useJaTokens(text: string, enabled = true): JaToken[] {
   const [refined, setRefined] = useState<{ text: string; tokens: JaToken[] } | null>(null);
   useEffect(() => {
@@ -17,7 +19,7 @@ export function useJaTokens(text: string, enabled = true): JaToken[] {
       live = false;
     };
   }, [text, enabled]);
-  if (!enabled) return [];
+  if (!enabled) return NO_TOKENS;
   return refined?.text === text ? refined.tokens : localTokens(text);
 }
 
@@ -93,7 +95,7 @@ export function FuriganaToggle() {
       onClick={() => set(!on)}
       className={pill(on)}
     >
-      <span lang="ja">ふりがな</span> Furigana: {on ? "On" : "Off"}
+      <span lang="ja" className="hidden sm:inline">ふりがな</span> Furigana: {on ? "On" : "Off"}
     </button>
   );
 }
@@ -143,11 +145,13 @@ export function useKanaInput(enabled: boolean) {
       const native = e.nativeEvent as InputEvent;
       if (!active || native.isComposing || native.inputType !== "insertText") return value;
       if (native.data && hasJapanese(native.data)) return value;
-      return value.replace(/[A-Za-z']+([ .?!,\n]?)/g, (whole, end: string) => {
-        const chunk = end ? whole.slice(0, -1) : whole;
-        const tail = end === "." ? "。" : end === "," ? "、" : end === "?" ? "？" : end === "!" ? "！" : end === " " ? "" : end;
-        return convertChunk(chunk, Boolean(end)) + tail;
-      });
+      const punct: Record<string, string> = { ".": "。", ",": "、", "?": "？", "!": "！", " ": "" };
+      return value
+        .replace(/([A-Za-z']+)([ .?!,\n]?)/g, (_, whole: string, end: string, at: number) => {
+          return convertChunk(whole, Boolean(end) || at + whole.length < value.length) + (punct[end] ?? end);
+        })
+        .replace(/([ぁ-ゖー。、？！])([ .?!,])/g, (_, c: string, e: string) => c + punct[e])
+        .replace(/(こんにち|こんばん)わ/g, "$1は");
     },
     /** Finish a dangling syllable before sending. */
     finish(value: string): string {

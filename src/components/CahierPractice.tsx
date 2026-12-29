@@ -997,7 +997,7 @@ export function CahierPractice() {
                 disabled={!canSend || pending}
                 className="relative z-50 min-h-11 shrink-0 touch-manipulation rounded-full bg-citrus px-4 py-2.5 text-sm font-semibold text-ink hover:bg-citrus-dim disabled:opacity-40 sm:px-6 sm:text-base"
               >
-                {isJa ? "Send 送信" : "Envoyer"}
+                {isJa ? "送信" : "Envoyer"}
               </button>
             </form>
             {isJa && <KanaTypingToggle compact className="mt-2" />}

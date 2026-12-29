@@ -20,7 +20,7 @@ export const JA_CHAT_STARTERS = [
 ];
 
 export const JA_NOTEBOOK_GREETING =
-  "こんにちは！日本語でも英語でも大丈夫です。ここに書いてください。単語の意味と読み方もわかりますよ。";
+  "こんにちは！日本語か英語で、ここに書いてください。単語の意味と読み方もわかりますよ。";
 
 export const JA_SUGGESTION_GLOSS: Record<string, string> = {
   "今日はいい天気です。": "The weather is nice today.",

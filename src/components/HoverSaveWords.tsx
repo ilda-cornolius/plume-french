@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
@@ -12,6 +12,19 @@ import { refinedTokens } from "@/lib/ja/client-gloss";
 import type { JaToken } from "@/lib/ja/tokenizer";
 
 type WordInfo = { en: string; ipa: string };
+
+/** Keep closing punctuation on the same line and baseline as the word before it. */
+function attachPunctuation(tokens: JaToken[]): (JaToken & { tail?: string })[] {
+  const out: (JaToken & { tail?: string })[] = tokens.map((t) => ({ ...t }));
+  out.forEach((t, i) => {
+    const prev = out[i - 1];
+    const m = t.kind === "other" && prev?.kind === "word" ? t.text.match(/^[。、．，？！?!.,」』）)…・]+/) : null;
+    if (!m) return;
+    prev.tail = m[0];
+    t.text = t.text.slice(m[0].length);
+  });
+  return out;
+}
 
 const JA_UNKNOWN = "Not in the built-in dictionary";
 
@@ -179,6 +192,7 @@ export function HoverSaveWords({
   const isJa = lang === "ja";
   const jaTokens = useJaTokens(text, isJa);
   const [furiganaOn] = useFurigana();
+  const jaCells = useMemo(() => attachPunctuation(jaTokens), [jaTokens]);
   const showRuby = isJa && furiganaOn;
   const glossClass =
     tone === "on-light" ? "text-ink/65" : "text-mist/80";
@@ -429,7 +443,7 @@ export function HoverSaveWords({
 
   return (
     <span className={className} lang={isJa ? "ja" : undefined} data-ja-words={isJa ? "" : undefined}>
-      {jaTokens.map((t, i) =>
+      {jaCells.map((t, i) =>
         t.kind === "word" ? (
           <button
             key={`${i}-${t.text}`}
@@ -461,6 +475,7 @@ export function HoverSaveWords({
               }`}
             >
               {showRuby ? <JaRuby word={t.text} kana={t.kana} /> : t.text}
+              {t.tail}
             </span>
             {pronunciationEnabled && (
               <span lang="en" className={`max-w-[9rem] truncate text-center text-[11px] font-normal leading-tight ${tone === "on-light" ? "text-ink/70" : "text-citrus/70"}`}>
@@ -474,13 +489,13 @@ export function HoverSaveWords({
             )}
           </button>
         ) : (glossEnabled || pronunciationEnabled) && !t.text.includes("\n") ? (
-          <span
-            key={`${i}-o`}
-            className="inline-flex flex-col whitespace-pre py-0.5 align-bottom"
-            style={glossEnabled ? { paddingBottom: `calc(0.25rem + ${pronunciationEnabled ? 27.5 : 13.75}px)` } : { paddingBottom: "calc(0.125rem + 13.75px)" }}
-          >
-            <span className="leading-snug">{t.text}</span>
-          </span>
+          jaCells[i].text && (
+            <span key={`${i}-o`} className="inline-flex flex-col whitespace-pre py-0.5 align-bottom">
+              <span className="leading-snug">{jaCells[i].text}</span>
+              {pronunciationEnabled && <span aria-hidden className="text-[11px] leading-tight">{"\u00a0"}</span>}
+              {glossEnabled && <span aria-hidden className="mt-0.5 text-[11px] leading-tight">{"\u00a0"}</span>}
+            </span>
+          )
         ) : (
           <span key={`${i}-o`} className="whitespace-pre-line">{t.text}</span>
         )

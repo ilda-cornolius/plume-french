@@ -1,5 +1,6 @@
 "use client";
 
+import { langMeta } from "@/lib/language";
 import { useLanguage } from "@/components/LanguageProvider";
 import { useEffect, useState } from "react";
 import {
@@ -17,8 +18,8 @@ type Props = {
 
 export function AnkiSaveDeckPicker({ className, compact = false }: Props) {
   const lang = useLanguage();
-  const [selected, setSelected] = useState(() => readAnkiSaveDeck(lang));
-  const [decks, setDecks] = useState<string[]>(() => readCachedAnkiDeckNames(lang));
+  const [selected, setSelected] = useState(langMeta(lang).defaultAnkiDeck);
+  const [decks, setDecks] = useState<string[]>([langMeta(lang).defaultAnkiDeck]);
 
   useEffect(() => {
     const sync = () => {

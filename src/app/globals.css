@@ -244,11 +244,6 @@ textarea {
   }
 }
 
-/* Hold back the server-rendered French page until the remembered language applies */
-html[data-learn-pending] .learn-shell {
-  visibility: hidden;
-}
-
 html[data-learn="ja"] body,
 [lang="ja-JP"],
 [lang="ja"] {

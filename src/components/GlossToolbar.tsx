@@ -50,7 +50,7 @@ export function GlossToolbar({
 
   return (
     <div
-      className={`flex flex-wrap items-center gap-2 ${className || ""}`}
+      className={`flex flex-wrap items-center gap-2 ${isJa ? "max-sm:gap-1.5 max-sm:[&>button]:gap-1 max-sm:[&>button]:px-2" : ""} ${className || ""}`}
       data-testid="gloss-toolbar"
     >
       <GlossToggle

@@ -489,6 +489,9 @@ function refine(toks: JaToken[]): JaToken[] {
       case "何":
         if (/^(で|と|だ|の)/.test(nt)) set(t, "なん", "what");
         break;
+      case "でも":
+        if (prev && prev.kind === "word" && !predicate(prev) && prev.cls !== "e") set(t, null, "even / either");
+        break;
       case "が":
         if (predicate(prev)) set(t, null, "but");
         break;
