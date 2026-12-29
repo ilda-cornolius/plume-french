@@ -1,5 +1,7 @@
 "use client";
 
+import { FuriganaToggle } from "@/components/JapaneseText";
+import { useLanguage } from "@/components/LanguageProvider";
 import { GlossToggle } from "@/components/GlossToggle";
 import { PronunciationToggle } from "@/components/PronunciationToggle";
 
@@ -35,11 +37,14 @@ export function GlossToolbar({
   pronOnLabel,
   pronOffLabel,
 }: Props) {
+  const isJa = useLanguage() === "ja";
   const tip =
     hint === null
       ? null
       : hint ??
-        (pronOn
+        (isJa
+          ? "Hover or tap any word for its meaning, reading and dictionary form"
+          : pronOn
           ? "Under-word say-it on · hover any word for meaning + pronunciation"
           : "Under-word say-it off · hover still shows meaning + pronunciation");
 
@@ -51,15 +56,16 @@ export function GlossToolbar({
       <GlossToggle
         enabled={glossOn}
         onChange={onGlossChange}
-        onLabel={glossOnLabel}
-        offLabel={glossOffLabel}
+        onLabel={glossOnLabel ?? (isJa ? "EN under JA: On" : undefined)}
+        offLabel={glossOffLabel ?? (isJa ? "EN under JA: Off" : undefined)}
       />
       <PronunciationToggle
         enabled={pronOn}
         onChange={onPronChange}
-        onLabel={pronOnLabel}
-        offLabel={pronOffLabel}
+        onLabel={isJa ? "Romaji: On" : pronOnLabel}
+        offLabel={isJa ? "Romaji: Off" : pronOffLabel}
       />
+      {isJa && <FuriganaToggle />}
       {tip ? (
         <p className={`text-[11px] text-mist/45 ${hintClassName || ""}`.trim()}>
           {tip}

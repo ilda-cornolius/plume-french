@@ -1,4 +1,4 @@
-import { jsonWithOwner } from "@/lib/api-owner";
+import { jsonWithOwner, storageOwner } from "@/lib/api-owner";
 import { requireConversationCaller } from "@/lib/api-guard";
 import { deleteLearnerDeck, getLearnerDeck } from "@/lib/learner-decks";
 
@@ -10,7 +10,7 @@ export async function GET(request: Request, ctx: Ctx) {
   const { owner, newRateCookie } = gate;
   const { id } = await ctx.params;
   try {
-    const deck = await getLearnerDeck(owner.ownerId, id);
+    const deck = await getLearnerDeck(storageOwner(owner, request), id);
     if (!deck) {
       return jsonWithOwner({ error: "Not found" }, owner, {
         status: 404,
@@ -35,7 +35,7 @@ export async function DELETE(request: Request, ctx: Ctx) {
   const { owner, newRateCookie } = gate;
   const { id } = await ctx.params;
   try {
-    const ok = await deleteLearnerDeck(owner.ownerId, id);
+    const ok = await deleteLearnerDeck(storageOwner(owner, request), id);
     if (!ok) {
       return jsonWithOwner({ error: "Not found" }, owner, {
         status: 404,

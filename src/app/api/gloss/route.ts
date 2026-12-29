@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { langFromRequest } from "@/lib/language";
+import { glossJapanese } from "@/lib/ja/ai";
 import { z } from "zod";
 import {
   attachRateCookie,
@@ -19,7 +21,18 @@ const bodySchema = z.object({
   context: z.string().max(800).optional(),
 });
 
-export async function GET() {
+/** Japanese arrives as whole texts because word boundaries need context. */
+const jaSchema = z.object({
+  texts: z.array(z.string().min(1).max(2000)).min(1).max(40),
+});
+
+export async function GET(req: Request) {
+  if (langFromRequest(req) === "ja") {
+    return NextResponse.json({
+      ...getProviderStatus(),
+      mode: "ja→en gloss + kana and romaji readings",
+    });
+  }
   return NextResponse.json({
     ...getProviderStatus(),
     mode: "fr→en gloss + English sound-alike",
@@ -44,6 +57,24 @@ export async function POST(req: Request) {
     if ("response" in gate) return gate.response;
 
     const json = await req.json();
+    if (langFromRequest(req, json) === "ja") {
+      const body = jaSchema.safeParse(json);
+      if (!body.success) {
+        return NextResponse.json({ error: "Invalid text" }, { status: 400 });
+      }
+      // At most one model call per batch.
+      let calls = 0;
+      const mayUseModel = () =>
+        calls++ === 0 && gate.paid && consumePaidLlmQuota(gate.owner.ownerId);
+      const results = [];
+      for (const text of body.data.texts) {
+        results.push(await glossJapanese(text, mayUseModel));
+      }
+      return attachRateCookie(
+        NextResponse.json({ results }),
+        gate.newRateCookie
+      );
+    }
     const parsed = bodySchema.safeParse(json);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid words" }, { status: 400 });

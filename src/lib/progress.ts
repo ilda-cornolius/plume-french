@@ -1,4 +1,6 @@
-/** Client-side level / XP / streak for Plume practice. */
+/** Client-side level / XP / streak for Lune practice. */
+
+import { DEFAULT_LANG, langKey, type Lang } from "./language";
 
 export type ProgressState = {
   xp: number;
@@ -22,7 +24,15 @@ export function levelFromXp(xp: number): number {
   return Math.min(level, 99);
 }
 
-export function levelTitle(level: number): string {
+export function levelTitle(level: number, lang: Lang = DEFAULT_LANG): string {
+  if (lang === "ja") {
+    if (level >= 20) return "達人 Master";
+    if (level >= 15) return "N2 上級";
+    if (level >= 10) return "N3 中級";
+    if (level >= 6) return "N4 初中級";
+    if (level >= 3) return "N5 初級";
+    return "入門 Novice";
+  }
   if (level >= 20) return "Maître";
   if (level >= 15) return "Écrivain";
   if (level >= 10) return "Fluide";
@@ -41,10 +51,10 @@ export function defaultProgress(): ProgressState {
   };
 }
 
-export function loadProgress(): ProgressState {
+export function loadProgress(lang: Lang = DEFAULT_LANG): ProgressState {
   if (typeof window === "undefined") return defaultProgress();
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(langKey(STORAGE_KEY, lang));
     if (!raw) return defaultProgress();
     const parsed = JSON.parse(raw) as ProgressState;
     return {
@@ -57,9 +67,9 @@ export function loadProgress(): ProgressState {
   }
 }
 
-export function saveProgress(state: ProgressState): void {
+export function saveProgress(state: ProgressState, lang: Lang = DEFAULT_LANG): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  localStorage.setItem(langKey(STORAGE_KEY, lang), JSON.stringify(state));
 }
 
 function todayKey(): string {
@@ -77,8 +87,9 @@ function yesterdayKey(): string {
 export function awardPracticeXp(opts: {
   issueCount: number;
   hadChange: boolean;
+  lang?: Lang;
 }): { state: ProgressState; gained: number; leveledUp: boolean } {
-  const prev = loadProgress();
+  const prev = loadProgress(opts.lang);
   const today = todayKey();
   let streak = prev.streak;
 
@@ -104,7 +115,7 @@ export function awardPracticeXp(opts: {
     lastPracticeDate: today,
     totalCorrections: prev.totalCorrections + 1,
   };
-  saveProgress(state);
+  saveProgress(state, opts.lang);
   return { state, gained, leveledUp: level > prev.level };
 }
 

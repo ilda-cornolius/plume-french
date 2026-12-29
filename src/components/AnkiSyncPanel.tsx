@@ -2,6 +2,12 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import type { AnkiCollectionData } from "@/lib/ankiweb";
+import { JaText } from "@/components/JapaneseText";
+import { useLanguage } from "@/components/LanguageProvider";
+import { ankiFieldText } from "@/lib/anki-field-text";
+import { japaneseNotes, syncAnki } from "@/lib/anki-sync-client";
+import { fetcherFor } from "@/lib/lang-fetch";
+import { langMeta } from "@/lib/language";
 import {
   readAnkiSaveDeck,
   writeAnkiSaveDeck,
@@ -32,13 +38,16 @@ const EMPTY_COLLECTION: AnkiCollectionData = {
 };
 
 export function AnkiSyncPanel() {
+  const lang = useLanguage();
+  const isJa = lang === "ja";
+  const fetch = fetcherFor(lang);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [data, setData] = useState<SyncResponse | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedDeck, setSelectedDeck] = useState<string | null>(null);
-  const [saveDeck, setSaveDeck] = useState("Plume · Appris");
+  const [saveDeck, setSaveDeck] = useState(langMeta(lang).defaultAnkiDeck);
   const [pending, startTransition] = useTransition();
   const [connecting, setConnecting] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -60,13 +69,13 @@ export function AnkiSyncPanel() {
     } finally {
       setStatusLoading(false);
     }
-  }, []);
+  }, [fetch]);
 
   const refresh = useCallback(() => {
     startTransition(async () => {
       try {
-        const res = await fetch("/api/anki/sync", { credentials: "include" });
-        const json = (await res.json()) as SyncResponse;
+        const json = await syncAnki<SyncResponse>(lang);
+        setFormError(null);
         setData(json);
         // Keep status banner in sync with sync payload
         setStatus({
@@ -75,23 +84,28 @@ export function AnkiSyncPanel() {
           connectedAt: json.connectedAt || null,
           endpoint: null,
         });
-        writeCachedAnkiDeckNames(json.collection.decks.map((d) => d.name));
+        writeCachedAnkiDeckNames(json.collection.decks.map((d) => d.name), lang, json.demo !== false);
+        setSaveDeck(readAnkiSaveDeck(lang));
         if (json.collection.decks[0]) {
-          setSelectedDeck((prev) => prev || json.collection.decks[0].name);
+          // Open on a Japanese deck when a live collection has one.
+          const first =
+            (isJa && !json.demo && japaneseNotes(json.collection.notes)[0]?.deckName) ||
+            json.collection.decks[0].name;
+          setSelectedDeck((prev) => prev || first);
         }
-      } catch {
-        setFormError("Could not load decks.");
+      } catch (e) {
+        setFormError(e instanceof Error && e.name !== "SyntaxError" && e.name !== "TypeError" ? e.message : "Could not load decks.");
       }
     });
-  }, []);
+  }, [isJa, lang]);
 
   useEffect(() => {
-    setSaveDeck(readAnkiSaveDeck());
+    setSaveDeck(readAnkiSaveDeck(lang));
     (async () => {
       await loadStatus();
       refresh();
     })();
-  }, [loadStatus, refresh]);
+  }, [lang, loadStatus, refresh]);
 
   async function connect(e: React.FormEvent) {
     e.preventDefault();
@@ -318,8 +332,11 @@ export function AnkiSyncPanel() {
 
         <div className="animate-rise-late space-y-4">
           <p className="text-sm text-mist" data-testid="anki-save-deck-name">
-            Saving cards to: <span className="font-semibold text-citrus">{saveDeck}</span>
+            {isJa ? "Saving Japanese cards to:" : "Saving cards to:"} <span className="font-semibold text-citrus">{saveDeck}</span>
           </p>
+          {isJa && (
+            <p className="text-xs text-mist/60">Japanese remembers its own deck, separate from French.</p>
+          )}
           <div className="flex flex-wrap gap-2">
             {(data?.collection.decks ?? []).map((d) => (
               <button
@@ -327,7 +344,7 @@ export function AnkiSyncPanel() {
                 type="button"
                 onClick={() => {
                   setSelectedDeck(d.name);
-                  setSaveDeck(writeAnkiSaveDeck(d.name));
+                  setSaveDeck(writeAnkiSaveDeck(d.name, lang));
                 }}
                 className={`rounded-full border px-3 py-1.5 text-sm transition ${
                   selectedDeck === d.name
@@ -348,10 +365,10 @@ export function AnkiSyncPanel() {
                 className="panel-interactive rounded-xl px-4 py-3"
               >
                 <p className="font-medium text-paper text-lg">
-                  {n.fields[0] || "(empty)"}
+                  {isJa && n.fields[0] ? <JaText text={ankiFieldText(n.fields[0])} /> : n.fields[0] || "(empty)"}
                 </p>
                 {n.fields[1] && (
-                  <p className="mt-1 text-base text-mist">{n.fields[1]}</p>
+                  <p className={`mt-1 text-base text-mist ${isJa ? "whitespace-pre-line" : ""}`}>{isJa ? ankiFieldText(n.fields[1]) : n.fields[1]}</p>
                 )}
                 {n.tags.length > 0 && (
                   <p className="mt-2 text-xs text-mist/50">

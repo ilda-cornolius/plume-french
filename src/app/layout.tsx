@@ -3,6 +3,8 @@ import { Syne, Figtree } from "next/font/google";
 import "./globals.css";
 import { SiteNav } from "@/components/SiteNav";
 import { Providers } from "@/components/Providers";
+import { LanguageCredits, LanguageScope } from "@/components/LanguageProvider";
+import { LANGUAGE_STORAGE_KEY } from "@/lib/language";
 import { PwaRegister } from "@/components/PwaRegister";
 
 const display = Syne({
@@ -18,15 +20,15 @@ const body = Figtree({
 });
 
 export const metadata: Metadata = {
-  title: "Plume — French writing practice",
+  title: "Lune — French writing practice",
   description:
-    "Practice French writing and chat with Gemini AI, levels, and AnkiWeb sync.",
-  applicationName: "Plume",
+    "Practice French or Japanese writing and chat with Gemini AI, levels, and AnkiWeb sync.",
+  applicationName: "Lune",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Plume",
+    title: "Lune",
   },
   icons: {
     icon: [
@@ -51,13 +53,21 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(localStorage.getItem("${LANGUAGE_STORAGE_KEY}")==="ja"){var d=document.documentElement;d.setAttribute("data-learn-pending","1");setTimeout(function(){d.removeAttribute("data-learn-pending")},5000)}}catch(e){}`,
+          }}
+        />
+      </head>
       <body className={`${display.variable} ${body.variable} antialiased text-lg`}>
         <Providers>
           <div className="atmosphere grain relative min-h-screen">
-            <div className="relative z-10">
+            <div className="learn-shell relative z-10">
               <SiteNav />
-              {children}
+              <LanguageScope>{children}</LanguageScope>
+              <LanguageCredits />
             </div>
           </div>
           <PwaRegister />

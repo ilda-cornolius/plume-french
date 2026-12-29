@@ -61,12 +61,13 @@ function normalizeMeta(
 
 function titleFromMessages(
   kind: ConversationKind,
-  messages: { role: string; content: string }[]
+  messages: { role: string; content: string }[],
+  ownerId = ""
 ): string {
   const firstUser = messages.find((m) => m.role === "user")?.content?.trim();
   if (!firstUser) {
     if (kind === "writing") return "Writing practice";
-    if (kind === "cahier") return "New cahier chat";
+    if (kind === "cahier") return ownerId.endsWith("#lang=ja") ? "New notebook chat" : "New cahier chat";
     return "New chat";
   }
   const oneLine = firstUser.replace(/\s+/g, " ").slice(0, 48);
@@ -174,7 +175,7 @@ export async function createConversation(
     (kind === "writing"
       ? "Writing practice"
       : kind === "cahier"
-        ? "New cahier chat"
+        ? ownerId.endsWith("#lang=ja") ? "New notebook chat" : "New cahier chat"
         : "New chat");
   await sql(
     `insert into conversations (id, owner_id, kind, title)
@@ -210,7 +211,7 @@ export async function replaceMessages(
 
   const kind = existing[0].kind as ConversationKind;
   const capped = messages.slice(-MAX_MESSAGES_PER_CONVERSATION);
-  const title = titleFromMessages(kind, capped);
+  const title = titleFromMessages(kind, capped, ownerId);
 
   await sql(`delete from conversation_messages where conversation_id = $1`, [
     conversationId,
@@ -282,7 +283,8 @@ export async function appendMessages(
   if (
     existing[0].title === "New chat" ||
     existing[0].title === "Writing practice" ||
-    existing[0].title === "New cahier chat"
+    existing[0].title === "New cahier chat" ||
+    existing[0].title === "New notebook chat"
   ) {
     const title = titleFromMessages(
       existing[0].kind as ConversationKind,

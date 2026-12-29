@@ -146,7 +146,7 @@ export async function createLearnerDeck(
   }
 
   const id = crypto.randomUUID();
-  const title = input.title.trim().slice(0, 120) || "Cahier deck";
+  const title = input.title.trim().slice(0, 120) || (ownerId.endsWith("#lang=ja") ? "Notebook deck" : "Cahier deck");
   await sql(
     `insert into learner_decks (id, owner_id, title, source_conversation_id)
      values ($1, $2, $3, $4)`,

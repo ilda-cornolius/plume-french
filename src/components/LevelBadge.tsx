@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/components/LanguageProvider";
 import { useEffect, useState } from "react";
 import {
   loadProgress,
@@ -9,18 +10,19 @@ import {
 } from "@/lib/progress";
 
 export function LevelBadge() {
+  const lang = useLanguage();
   const [progress, setProgress] = useState<ProgressState | null>(null);
 
   useEffect(() => {
-    setProgress(loadProgress());
-    const onStorage = () => setProgress(loadProgress());
+    setProgress(loadProgress(lang));
+    const onStorage = () => setProgress(loadProgress(lang));
     window.addEventListener("plume-progress", onStorage);
     window.addEventListener("storage", onStorage);
     return () => {
       window.removeEventListener("plume-progress", onStorage);
       window.removeEventListener("storage", onStorage);
     };
-  }, []);
+  }, [lang]);
 
   if (!progress) return null;
   const { ratio, next } = progressToNextLevel(progress);
@@ -31,10 +33,10 @@ export function LevelBadge() {
       title={`${progress.xp} XP · next level at ${next} XP · streak ${progress.streak}d`}
     >
       <span className="brand-display text-sm font-bold text-citrus">
-        Nv {progress.level}
+        {lang === "ja" ? "Lv" : "Nv"} {progress.level}
       </span>
       <span className="text-[11px] font-medium uppercase tracking-wide text-mist">
-        {levelTitle(progress.level)}
+        {levelTitle(progress.level, lang)}
       </span>
       <span className="relative h-1.5 w-14 overflow-hidden rounded-full bg-ink-3">
         <span
@@ -43,7 +45,7 @@ export function LevelBadge() {
         />
       </span>
       {progress.streak > 0 && (
-        <span className="text-[11px] text-ember">{progress.streak}j</span>
+        <span className="text-[11px] text-ember">{progress.streak}{lang === "ja" ? "日" : "j"}</span>
       )}
     </div>
   );

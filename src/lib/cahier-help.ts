@@ -86,7 +86,7 @@ export function localCardsFromTurns(turns: CahierTurn[]): CahierCardDraft[] {
     cards.push({
       front: phrase.front,
       back: phrase.back,
-      tags: ["plume", "cahier", "phrase"],
+      tags: ["lune", "cahier", "phrase"],
     });
   }
   for (const word of usefulWordsFromTurns(turns)) {
@@ -101,7 +101,7 @@ export function localCardsFromTurns(turns: CahierTurn[]): CahierCardDraft[] {
     cards.push({
       front: word,
       back,
-      tags: ["plume", "cahier", "word"],
+      tags: ["lune", "cahier", "word"],
     });
   }
   return cards.slice(0, 24);

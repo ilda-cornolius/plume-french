@@ -3,7 +3,9 @@ import { cookies } from "next/headers";
 import { attachRateCookie, guardAnkiHeavy } from "@/lib/api-guard";
 import { ankiDownloadCollection } from "@/lib/ankiweb";
 import { parseAnkiCollection } from "@/lib/anki-parse";
-import { DEMO_COLLECTION } from "@/lib/demo-decks";
+import { JA_DEMO_COLLECTION } from "@/lib/ja/demo-decks";
+import { langFromRequest } from "@/lib/language";
+import { DEMO_COLLECTION as FR_DEMO_COLLECTION } from "@/lib/demo-decks";
 import {
   COOKIE_NAME,
   decryptSession,
@@ -12,7 +14,8 @@ import {
   type StoredAnkiSession,
 } from "@/lib/session";
 
-async function syncCollection() {
+async function syncCollection(req: Request) {
+  const DEMO_COLLECTION = langFromRequest(req) === "ja" ? JA_DEMO_COLLECTION : FR_DEMO_COLLECTION;
   const jar = await cookies();
   const token = jar.get(COOKIE_NAME)?.value;
   const session = token
@@ -83,10 +86,10 @@ async function syncCollection() {
   }
 }
 
-export async function GET() {
-  return syncCollection();
+export async function GET(req: Request) {
+  return syncCollection(req);
 }
 
-export async function POST() {
-  return syncCollection();
+export async function POST(req: Request) {
+  return syncCollection(req);
 }

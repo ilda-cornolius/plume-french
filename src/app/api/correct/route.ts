@@ -10,6 +10,8 @@ import {
   consumePaidLlmQuota,
   resolvePracticeCaller,
 } from "@/lib/api-guard";
+import { langFromRequest } from "@/lib/language";
+import { localJaResult, rewriteToJapanese } from "@/lib/ja/ai";
 import { getProviderStatus } from "@/lib/llm";
 
 const bodySchema = z.object({
@@ -37,9 +39,14 @@ export async function POST(req: Request) {
         { status: 429 }
       );
     }
-    const result = canUsePaidModel
-      ? await rewriteToFrench(parsed.data.text)
-      : localAiRewrite(parsed.data.text.trim() || parsed.data.text);
+    const text = parsed.data.text;
+    const result = langFromRequest(req, json) === "ja"
+      ? canUsePaidModel
+        ? await rewriteToJapanese(text)
+        : localJaResult(text)
+      : canUsePaidModel
+        ? await rewriteToFrench(text)
+        : localAiRewrite(text.trim() || text);
     const status = getProviderStatus();
     const res = NextResponse.json({
       ...result,
