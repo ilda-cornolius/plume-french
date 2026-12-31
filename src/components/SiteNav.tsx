@@ -47,7 +47,7 @@ export function SiteNav() {
               <Link
                 key={l.href}
                 href={l.href}
-                title={lang === "ja" ? l.hint : undefined}
+                title={lang === "ja" || l.key !== "anki" ? l.hint : undefined}
                 className={`flex min-h-9 shrink-0 items-center rounded-full px-2 py-1.5 text-[11px] font-medium transition sm:min-h-10 sm:px-3 sm:py-2 sm:text-sm lg:px-4 lg:text-base ${
                   active
                     ? "bg-citrus text-ink"
@@ -55,7 +55,7 @@ export function SiteNav() {
                 }`}
               >
                 <span lang={meta.bcp47}>{meta.nav[l.key]}</span>
-                {lang === "ja" && l.key !== "anki" && (
+                {l.key !== "anki" && (
                   <span className="ml-1.5 hidden text-xs opacity-70 md:inline">{l.hint}</span>
                 )}
               </Link>
