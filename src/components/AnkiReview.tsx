@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import type { AnkiCollectionData, AnkiNoteSummary } from "@/lib/ankiweb";
 import { ankiFieldText } from "@/lib/anki-field-text";
+import { FuriganaToggle, JaRuby, useFurigana, useJaTokens } from "@/components/JapaneseText";
+import { useLanguage } from "@/components/LanguageProvider";
+import { japaneseNotes, syncAnki } from "@/lib/anki-sync-client";
+import { hasJapanese } from "@/lib/ja/kana";
+import { contentReading } from "@/lib/ja/tokenizer";
 
 type SyncResponse = {
   connected: boolean;
@@ -32,7 +37,41 @@ function backOf(note: AnkiNoteSummary): string {
   return ankiFieldText(note.fields[1]) || "(no back side)";
 }
 
+/** Japanese side of a card. The back repeats the front with furigana and romaji. */
+function JaCard({ note, revealed, furiganaOn }: { note: AnkiNoteSummary; revealed: boolean; furiganaOn: boolean }) {
+  const front = frontOf(note);
+  const back = backOf(note);
+  const tokens = useJaTokens(front, hasJapanese(front));
+  const reading = contentReading(tokens);
+  const showRuby = revealed || furiganaOn;
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+  const hasRomaji = !reading || norm(back).includes(norm(reading.romaji));
+  const text = (
+    <span lang="ja" className="leading-[1.8]">
+      {tokens.length
+        ? tokens.map((t, i) => <JaRuby key={i} word={t.text} kana={showRuby && t.kind === "word" ? t.kana : undefined} />)
+        : front}
+    </span>
+  );
+  if (!revealed) return <p className="mt-4 whitespace-pre-wrap text-3xl font-bold text-paper sm:text-5xl">{text}</p>;
+  return (
+    <>
+      {tokens.length > 0 && (
+        <>
+          <p className="mt-4 text-2xl font-bold text-paper sm:text-3xl">{text}</p>
+          {reading && !hasRomaji && <p className="mt-1 text-base text-citrus/90">{reading.romaji}</p>}
+        </>
+      )}
+      <p className="mt-4 whitespace-pre-wrap text-xl font-semibold leading-snug text-paper sm:text-2xl">{back}</p>
+    </>
+  );
+}
+
 export function AnkiReview() {
+  const lang = useLanguage();
+  const isJa = lang === "ja";
+  const [furiganaOn] = useFurigana();
+  const [showAll, setShowAll] = useState(false);
   const [data, setData] = useState<SyncResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -48,26 +87,33 @@ export function AnkiReview() {
   const load = useCallback(() => {
     startTransition(async () => {
       try {
-        const res = await fetch("/api/anki/sync", { credentials: "include" });
-        const json = (await res.json()) as SyncResponse;
+        const json = await syncAnki<SyncResponse>(lang);
         setData(json);
         setError(null);
-      } catch {
-        setError("Could not load cards.");
+      } catch (e) {
+        setError(e instanceof Error && e.name !== "SyntaxError" && e.name !== "TypeError" ? e.message : "Could not load cards.");
       }
     });
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const decks = data?.collection.decks ?? [];
+  const live = isJa && data?.demo === false;
+  const all = useMemo(() => {
+    const source = data?.collection.notes ?? [];
+    return live && !showAll ? japaneseNotes(source) : source;
+  }, [data, live, showAll]);
+  const decks = (data?.collection.decks ?? []).flatMap((d) => {
+    if (!live || showAll) return [d];
+    const cardCount = all.filter((n) => n.deckName === d.name).length;
+    return cardCount ? [{ ...d, cardCount }] : [];
+  });
   const notes = useMemo(() => {
-    const all = data?.collection.notes ?? [];
     if (deck === "all") return all;
     return all.filter((n) => n.deckName === deck);
-  }, [data, deck]);
+  }, [all, deck]);
 
   const startSession = useCallback(
     (source: AnkiNoteSummary[] = notes) => {
@@ -86,7 +132,7 @@ export function AnkiReview() {
   useEffect(() => {
     if (!data) return;
     startSession(notes);
-  }, [data, deck]); // eslint-disable-line react-hooks/exhaustive-deps -- restart when deck/data changes
+  }, [data, deck, showAll]); // eslint-disable-line react-hooks/exhaustive-deps -- restart when deck/data changes
 
   const current = queue[index] ?? null;
   const remaining = Math.max(queue.length - index, 0);
@@ -130,6 +176,8 @@ export function AnkiReview() {
     function onKey(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      // Let the language and furigana switches keep their own keyboard behavior.
+      if ((e.target as HTMLElement | null)?.closest?.('[data-testid="language-toggle"], [data-testid="furigana-toggle"], header nav')) return;
       if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
         if (!revealed) reveal();
@@ -152,7 +200,7 @@ export function AnkiReview() {
     <section className="mx-auto w-full max-w-5xl px-5 pb-20 pt-4 sm:px-8 sm:pt-8">
       <div className="mb-8 max-w-2xl animate-rise">
         <p className="mb-3 text-sm font-semibold uppercase tracking-[0.22em] text-citrus">
-          Réviser
+          {isJa ? "復習 · Review" : "Réviser"}
         </p>
         <h1 className="brand-display text-5xl font-extrabold text-paper sm:text-6xl">
           Flip. Recall. Again.
@@ -175,7 +223,7 @@ export function AnkiReview() {
         >
           All decks
           <span className="ml-2 text-xs opacity-60">
-            {data?.collection.notes.length ?? 0}
+            {all.length}
           </span>
         </button>
         {decks.map((d) => (
@@ -202,6 +250,25 @@ export function AnkiReview() {
           {pending ? "Loading…" : "Refresh"}
         </button>
       </div>
+
+      {isJa && (
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <FuriganaToggle />
+          <span className="text-xs text-mist/60">Readings are always shown with the answer.</span>
+          {live && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeck("all");
+                setShowAll((v) => !v);
+              }}
+              className="rounded-full border border-[var(--line)] px-3 py-1.5 text-xs text-mist hover:text-paper"
+            >
+              {showAll ? "Only Japanese cards" : "Show cards in every language"}
+            </button>
+          )}
+        </div>
+      )}
 
       {data?.demo && (
         <p className="mb-4 text-sm text-ember">
@@ -258,7 +325,9 @@ export function AnkiReview() {
             </p>
             <p className="mx-auto mt-3 max-w-md text-mist">
               {total === 0
-                ? data?.connected
+                ? live && !showAll
+                  ? "No Japanese cards in your Anki decks yet. Save a word or phrase while practicing."
+                  : data?.connected
                   ? "Try Refresh, or pick another deck."
                   : "Connect AnkiWeb first, then come back here."
                 : `You marked ${done} card${done === 1 ? "" : "s"} known${
@@ -296,9 +365,13 @@ export function AnkiReview() {
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-citrus">
                   {revealed ? "Back" : "Front"} · {current.deckName}
                 </p>
-                <p className="brand-display mt-4 whitespace-pre-wrap text-balance text-3xl font-extrabold leading-tight text-paper sm:text-5xl">
-                  {revealed ? backOf(current) : frontOf(current)}
-                </p>
+                {isJa ? (
+                  <JaCard note={current} revealed={revealed} furiganaOn={furiganaOn} />
+                ) : (
+                  <p className="brand-display mt-4 whitespace-pre-wrap text-balance text-3xl font-extrabold leading-tight text-paper sm:text-5xl">
+                    {revealed ? backOf(current) : frontOf(current)}
+                  </p>
+                )}
                 {!revealed && (
                   <p className="mt-8 text-sm text-mist/70">
                     Tap the card or press Space to reveal

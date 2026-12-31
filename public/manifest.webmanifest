@@ -1,7 +1,7 @@
 {
-  "name": "Plume — French practice",
-  "short_name": "Plume",
-  "description": "Write and chat in French with Gemini AI, levels, and AnkiWeb sync.",
+  "name": "Lune — French and Japanese practice",
+  "short_name": "Lune",
+  "description": "Write and chat in French or Japanese with Gemini AI, levels, and AnkiWeb sync.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

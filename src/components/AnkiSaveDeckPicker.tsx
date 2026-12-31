@@ -1,5 +1,7 @@
 "use client";
 
+import { langMeta } from "@/lib/language";
+import { useLanguage } from "@/components/LanguageProvider";
 import { useEffect, useState } from "react";
 import {
   ANKI_SAVE_DECK_EVENT,
@@ -15,18 +17,19 @@ type Props = {
 };
 
 export function AnkiSaveDeckPicker({ className, compact = false }: Props) {
-  const [selected, setSelected] = useState(readAnkiSaveDeck);
-  const [decks, setDecks] = useState<string[]>(readCachedAnkiDeckNames);
+  const lang = useLanguage();
+  const [selected, setSelected] = useState(langMeta(lang).defaultAnkiDeck);
+  const [decks, setDecks] = useState<string[]>([langMeta(lang).defaultAnkiDeck]);
 
   useEffect(() => {
     const sync = () => {
-      setSelected(readAnkiSaveDeck());
-      setDecks(readCachedAnkiDeckNames());
+      setSelected(readAnkiSaveDeck(lang));
+      setDecks(readCachedAnkiDeckNames(lang));
     };
     sync();
-    void loadAnkiDeckNames().then((names) => {
+    void loadAnkiDeckNames(lang).then((names) => {
       setDecks(names);
-      setSelected(readAnkiSaveDeck());
+      setSelected(readAnkiSaveDeck(lang));
     });
     window.addEventListener(ANKI_SAVE_DECK_EVENT, sync);
     window.addEventListener("storage", sync);
@@ -34,7 +37,7 @@ export function AnkiSaveDeckPicker({ className, compact = false }: Props) {
       window.removeEventListener(ANKI_SAVE_DECK_EVENT, sync);
       window.removeEventListener("storage", sync);
     };
-  }, []);
+  }, [lang]);
 
   return (
     <div className={className} data-testid="anki-save-deck-picker">
@@ -54,7 +57,7 @@ export function AnkiSaveDeckPicker({ className, compact = false }: Props) {
             key={name}
             type="button"
             onClick={() => {
-              setSelected(writeAnkiSaveDeck(name));
+              setSelected(writeAnkiSaveDeck(name, lang));
             }}
             className={`rounded-full border px-2 py-1 text-[11px] transition ${
               selected === name
