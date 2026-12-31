@@ -1,11 +1,12 @@
+import { langKey, type Lang } from "@/lib/language";
 /**
- * On-device log of learner chats: Parler, Cahier, and Ask Plume.
+ * On-device log of learner chats: Parler, Cahier, and Ask Lune.
  * Always kept in this browser so Grammar notes can read them when the
  * live site has no database.
  */
 
 import {
-  listLocalCahierChats,
+  cahierStore,
   type CahierChat,
 } from "@/lib/cahier-store";
 
@@ -85,7 +86,7 @@ function previewOf(messages: ChatLogMessage[]): string | null {
 
 function defaultTitle(source: ChatLogSource): string {
   if (source === "cahier") return "Cahier chat";
-  if (source === "grammar") return "Ask Plume";
+  if (source === "grammar") return "Ask Lune";
   return "Parler chat";
 }
 
@@ -93,18 +94,18 @@ export function hasLearnerTurn(messages: { role: string }[]): boolean {
   return messages.some((m) => m.role === "user");
 }
 
-export function listChatLogs(): ChatLog[] {
-  return readJson<ChatLog[]>(LOGS_KEY, []).sort((a, b) =>
+export function listChatLogs(lang: Lang = "fr"): ChatLog[] {
+  return readJson<ChatLog[]>(langKey(LOGS_KEY, lang), []).sort((a, b) =>
     b.updatedAt.localeCompare(a.updatedAt)
   );
 }
 
-export function getChatLog(id: string): ChatLog | null {
-  return listChatLogs().find((c) => c.id === id) || null;
+export function getChatLog(id: string, lang: Lang): ChatLog | null {
+  return listChatLogs(lang).find((c) => c.id === id) || null;
 }
 
-export function listChatLogsBySource(source: ChatLogSource): ChatLog[] {
-  return listChatLogs().filter((c) => c.source === source);
+export function listChatLogsBySource(source: ChatLogSource, lang: Lang): ChatLog[] {
+  return listChatLogs(lang).filter((c) => c.source === source);
 }
 
 function stampMessages(
@@ -141,9 +142,9 @@ export function upsertChatLog(input: {
   messages: Array<
     Omit<ChatLogMessage, "createdAt"> & { createdAt?: string }
   >;
-}): ChatLog {
+}, lang: Lang): ChatLog {
   const now = new Date().toISOString();
-  const existing = listChatLogs();
+  const existing = listChatLogs(lang);
   const found = existing.find((c) => c.id === input.id);
   const messages = stampMessages(input.messages, found?.messages, now);
   const chat: ChatLog = {
@@ -161,14 +162,14 @@ export function upsertChatLog(input: {
     0,
     MAX_LOGS
   );
-  writeJson(LOGS_KEY, next);
+  writeJson(langKey(LOGS_KEY, lang), next);
   return chat;
 }
 
-export function deleteChatLog(id: string): void {
+export function deleteChatLog(id: string, lang: Lang): void {
   writeJson(
-    LOGS_KEY,
-    listChatLogs().filter((c) => c.id !== id)
+    langKey(LOGS_KEY, lang),
+    listChatLogs(lang).filter((c) => c.id !== id)
   );
 }
 
@@ -208,7 +209,7 @@ export function collectSavedChats(extra: ChatLog[] = []): ChatLog[] {
     byId.set(chat.id, prev ? richer(prev, chat) : chat);
   };
   for (const chat of listChatLogs()) add(chat);
-  for (const chat of listLocalCahierChats()) add(fromCahier(chat));
+  for (const chat of cahierStore("fr").listLocalCahierChats()) add(fromCahier(chat));
   for (const chat of extra) add(chat);
   return [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -320,6 +321,6 @@ export function writeDaySummary(entry: DaySummaryCache): void {
 
 export function sourceLabel(source: ChatLogSource): string {
   if (source === "cahier") return "Cahier";
-  if (source === "grammar") return "Ask Plume";
+  if (source === "grammar") return "Ask Lune";
   return "Parler";
 }

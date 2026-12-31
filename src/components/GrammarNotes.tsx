@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
+import { useLanguage } from "@/components/LanguageProvider";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 import {
   collectSavedChats,
@@ -101,6 +102,12 @@ async function loadServerKind(
 }
 
 export function GrammarNotes() {
+  return useLanguage() === "ja"
+    ? <p className="p-6 text-center text-mist">Switch to French to view your French grammar notes.</p>
+    : <FrenchGrammarNotes />;
+}
+
+function FrenchGrammarNotes() {
   const [groups, setGroups] = useState<DayGroup[]>([]);
   const [summaries, setSummaries] = useState<Record<string, DaySummaryCache>>(
     {}
@@ -267,7 +274,7 @@ export function GrammarNotes() {
           Grammar notes
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-mist sm:text-base">
-          Saved chats from Cahier, Parler, and Ask Plume, grouped by day. Each
+          Saved chats from Cahier, Parler, and Ask Lune, grouped by day. Each
           day has a short grammar summary of corrections, rules, and useful
           phrases from those chats.
         </p>
@@ -289,7 +296,7 @@ export function GrammarNotes() {
         <div className="panel-interactive rounded-2xl p-5">
           <p className="text-paper">No saved chats yet.</p>
           <p className="mt-2 text-sm text-mist">
-            Chat on Cahier or Parler, or ask Plume about grammar notes on
+            Chat on Cahier or Parler, or ask Lune about grammar notes on
             Écrire. Those chats will show up here under today&apos;s date.
           </p>
         </div>

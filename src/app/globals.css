@@ -243,3 +243,23 @@ textarea {
     animation: none;
   }
 }
+
+html[data-learn="ja"] body,
+[lang="ja-JP"],
+[lang="ja"] {
+  font-family: var(--font-body), "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP",
+    "Noto Sans JP", "Yu Gothic", Meiryo, system-ui, sans-serif;
+}
+
+html[data-learn="ja"] .brand-display {
+  font-family: var(--font-display), "Hiragino Sans", "Noto Sans CJK JP", "Yu Gothic", system-ui,
+    sans-serif;
+}
+
+.ja-ruby rt {
+  font-size: 0.5em;
+  font-weight: 500;
+  line-height: 1.1;
+  opacity: 0.8;
+  user-select: none;
+}

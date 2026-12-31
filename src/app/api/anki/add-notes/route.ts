@@ -8,6 +8,7 @@ import {
   requireJsonContentType,
 } from "@/lib/api-guard";
 import { ankiDownloadCollection, ankiUploadCollection } from "@/lib/ankiweb";
+import { langFromRequest, langMeta, quoteIn } from "@/lib/language";
 import { addCardsToCollection, type LearnableCard } from "@/lib/anki-mutate";
 import {
   COOKIE_NAME,
@@ -62,6 +63,7 @@ export async function POST(req: Request) {
       );
     }
 
+    const lang = langFromRequest(req, body.json);
     let auth = { hkey: session.hkey, endpoint: session.endpoint };
     const { bytes: downloaded, endpoint } = await ankiDownloadCollection(auth);
     auth = { ...auth, endpoint };
@@ -69,7 +71,8 @@ export async function POST(req: Request) {
     const { bytes, added, deckName, deckId } = await addCardsToCollection(
       downloaded,
       parsed.data.cards as LearnableCard[],
-      parsed.data.deckName || "Plume · Appris"
+      parsed.data.deckName || langMeta(lang).defaultAnkiDeck,
+      lang === "ja" ? langMeta(lang).ankiTags : undefined
     );
 
     if (added === 0) {
@@ -90,7 +93,7 @@ export async function POST(req: Request) {
       added,
       deckName,
       deckId,
-      message: `Uploaded ${added} card(s) to « ${deckName} » on AnkiWeb.`,
+      message: `Uploaded ${added} card(s) to ${quoteIn(deckName, lang)} on AnkiWeb.`,
     });
 
     if (uploadedEndpoint !== session.endpoint) {

@@ -3,6 +3,9 @@ import { Syne, Figtree } from "next/font/google";
 import "./globals.css";
 import { SiteNav } from "@/components/SiteNav";
 import { Providers } from "@/components/Providers";
+import { cookies } from "next/headers";
+import { LanguageCredits, LanguageProvider, LanguageScope } from "@/components/LanguageProvider";
+import { LANGUAGE_STORAGE_KEY, normalizeLang } from "@/lib/language";
 import { PwaRegister } from "@/components/PwaRegister";
 
 const display = Syne({
@@ -18,15 +21,15 @@ const body = Figtree({
 });
 
 export const metadata: Metadata = {
-  title: "Plume — French writing practice",
+  title: "Lune — French writing practice",
   description:
-    "Practice French writing and chat with Gemini AI, levels, and AnkiWeb sync.",
-  applicationName: "Plume",
+    "Practice French or Japanese writing and chat with Gemini AI, levels, and AnkiWeb sync.",
+  applicationName: "Lune",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Plume",
+    title: "Lune",
   },
   icons: {
     icon: [
@@ -45,22 +48,26 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const lang = normalizeLang((await cookies()).get(LANGUAGE_STORAGE_KEY)?.value);
   return (
-    <html lang="en">
+    <html lang="en" data-learn={lang}>
       <body className={`${display.variable} ${body.variable} antialiased text-lg`}>
         <Providers>
-          <div className="atmosphere grain relative min-h-screen">
-            <div className="relative z-10">
-              <SiteNav />
-              {children}
+          <LanguageProvider initial={lang}>
+            <div className="atmosphere grain relative min-h-screen">
+              <div className="relative z-10">
+                <SiteNav />
+                <LanguageScope>{children}</LanguageScope>
+                <LanguageCredits />
+              </div>
             </div>
-          </div>
-          <PwaRegister />
+            <PwaRegister />
+          </LanguageProvider>
         </Providers>
       </body>
     </html>

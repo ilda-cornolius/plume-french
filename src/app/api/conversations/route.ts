@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { jsonWithOwner } from "@/lib/api-owner";
+import { jsonWithOwner, storageOwner } from "@/lib/api-owner";
 import {
   readJsonBodyCapped,
   requireConversationCaller,
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       : undefined;
 
   try {
-    const items = await listConversations(owner.ownerId, kind);
+    const items = await listConversations(storageOwner(owner, request), kind);
     return jsonWithOwner(
       { conversations: items, ownerLabel: owner.label },
       owner,
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
       });
     }
     const conversation = await createConversation(
-      owner.ownerId,
+      storageOwner(owner, request),
       parsed.data.kind,
       parsed.data.title
     );

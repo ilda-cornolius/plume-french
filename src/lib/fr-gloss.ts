@@ -241,6 +241,7 @@ export const LOCAL_GLOSS: Record<string, string> = {
   angleterre: "England",
   anglais: "English",
   plume: "plume/pen",
+  lune: "moon (also the app's name)",
   // shop/store — not English "magazine"
   ah: "ah",
   pizza: "pizza",
@@ -545,6 +546,7 @@ export const LOCAL_IPA: Record<string, string> = {
   française: "frahn-SEZ",
   anglais: "ahn-GLEH",
   plume: "plewm",
+  lune: "lewn",
   ah: "ah",
   magasin: "mah-gah-ZAN",
   magasins: "mah-gah-ZAN",

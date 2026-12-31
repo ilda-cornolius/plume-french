@@ -12,6 +12,9 @@ import {
   type CahierTurn,
 } from "@/lib/cahier-help";
 import { infoManyLocal } from "@/lib/fr-gloss";
+import { langFromRequest, langMeta } from "@/lib/language";
+import { JA_NOTEBOOK_SYSTEM, localJaNotebook } from "@/lib/ja/ai";
+import { hasJapanese } from "@/lib/ja/kana";
 import { chatCompletion } from "@/lib/llm";
 
 const turnSchema = z.object({
@@ -82,12 +85,14 @@ export async function POST(req: Request) {
     }
 
     const turns = parsed.data.messages as CahierTurn[];
-    const fallback = localPayload(turns);
+    const lang = langFromRequest(req, json);
+    const ja = lang === "ja";
+    const fallback = ja ? localJaNotebook(turns) : localPayload(turns);
 
     if (gate.paid && consumePaidLlmQuota(gate.owner.ownerId)) {
       const llm = await chatCompletion(
         [
-          { role: "system", content: SYSTEM },
+          { role: "system", content: ja ? JA_NOTEBOOK_SYSTEM : SYSTEM },
           {
             role: "user",
             content: turns
@@ -106,7 +111,7 @@ export async function POST(req: Request) {
           };
           const suggestions = Array.isArray(raw.suggestions)
             ? raw.suggestions
-                .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+                .filter((s): s is string => typeof s === "string" && s.trim().length > 0 && (!ja || hasJapanese(s)))
                 .map((s) => s.trim().slice(0, 140))
                 .slice(0, 4)
             : [];
@@ -117,11 +122,11 @@ export async function POST(req: Request) {
                   const c = item as Record<string, unknown>;
                   const front = typeof c.front === "string" ? c.front.trim() : "";
                   const back = typeof c.back === "string" ? c.back.trim() : "";
-                  if (!front || !back) return null;
+                  if (!front || !back || (ja && !hasJapanese(front))) return null;
                   return {
                     front: front.slice(0, 500),
                     back: back.slice(0, 1000),
-                    tags: ["plume", "cahier"],
+                    tags: [...langMeta(lang).ankiTags, ja ? "notebook" : "cahier"],
                   };
                 })
                 .filter((c): c is NonNullable<typeof c> => !!c)

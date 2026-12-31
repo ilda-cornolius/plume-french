@@ -1,5 +1,10 @@
 "use client";
 
+import { useLanguage } from "@/components/LanguageProvider";
+import { KanaTypingToggle, useKanaInput } from "@/components/JapaneseText";
+import { isImeComposing, type Lang } from "@/lib/language";
+import { historyFetcherFor } from "@/lib/lang-fetch";
+import { JA_CHAT_GREETING, JA_CHAT_STARTERS, JA_STARTER_GLOSS } from "@/lib/ja/content";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   HoverSaveWords,
@@ -35,11 +40,13 @@ type ConvSummary = {
   preview: string | null;
 };
 
-const GREETING: Msg = {
+const FR_GREETING: Msg = {
   role: "assistant",
   content:
-    "Bonjour ! Je suis Plume. On peut parler en français — même si tu mélanges un peu d'anglais. Comment ça va ?",
+    "Bonjour ! Je suis Lune. On peut parler en français — même si tu mélanges un peu d'anglais. Comment ça va ?",
 };
+
+const JA_GREETING: Msg = { role: "assistant", content: JA_CHAT_GREETING };
 
 const STARTERS = [
   "Bonjour, ça va ?",
@@ -79,7 +86,7 @@ function engineCopy(opts: {
     return {
       title: `${name} conversation`,
       detail:
-        "You are signed in, so Plume can answer freely with the AI model.",
+        "You are signed in, so Lune can answer freely with the AI model.",
     };
   }
   if (opts.hostReady && !opts.signedIn) {
@@ -93,7 +100,7 @@ function engineCopy(opts: {
   return {
     title: "On-device replies",
     detail:
-      "Plume is answering on this device. Replies still follow your last message. Sign in when Gemini is available for freer conversation.",
+      "Lune is answering on this device. Replies still follow your last message. Sign in when Gemini is available for freer conversation.",
   };
 }
 
@@ -106,7 +113,7 @@ function parlerTitle(msgs: Msg[]): string {
     : oneLine;
 }
 
-function saveParlerLog(id: string, msgs: Msg[]): void {
+function saveParlerLog(id: string, msgs: Msg[], lang: Lang): void {
   upsertChatLog({
     id,
     source: "parler",
@@ -116,11 +123,11 @@ function saveParlerLog(id: string, msgs: Msg[]): void {
       content: m.content,
       correction: m.correction || null,
     })),
-  });
+  }, lang);
 }
 
-function parlerHistoryFromDevice(): ConvSummary[] {
-  return listChatLogsBySource("parler")
+function parlerHistoryFromDevice(lang: Lang): ConvSummary[] {
+  return listChatLogsBySource("parler", lang)
     .filter((c) => c.messages.some((m) => m.role === "user"))
     .map((c) => ({
       id: c.id,
@@ -141,12 +148,17 @@ function chatErrorMessage(status: number, fallback?: string): string {
     return "Sign in to use Gemini, or keep chatting with on-device replies.";
   }
   if (status >= 500) {
-    return fallback || "Plume could not reply just now. Please try again.";
+    return fallback || "Lune could not reply just now. Please try again.";
   }
   return fallback || "The message did not send. Check your connection and retry.";
 }
 
 export function ChatPractice() {
+  const lang = useLanguage();
+  const isJa = lang === "ja";
+  const fetch = historyFetcherFor(lang);
+  const GREETING = isJa ? JA_GREETING : FR_GREETING;
+  const kana = useKanaInput(isJa);
   const [messages, setMessages] = useState<Msg[]>([GREETING]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
@@ -180,9 +192,9 @@ export function ChatPractice() {
   });
 
   useEffect(() => {
-    setGlossOn(readGlossEnabled());
-    setPronOn(readPronunciationEnabled());
-  }, []);
+    setGlossOn(readGlossEnabled(lang));
+    setPronOn(readPronunciationEnabled(lang));
+  }, [lang]);
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -191,7 +203,7 @@ export function ChatPractice() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setHistory(parlerHistoryFromDevice());
+        setHistory(parlerHistoryFromDevice(lang));
         setHistoryError(
           "Chats stay on this device. Server history needs a database on the live site."
         );
@@ -215,20 +227,20 @@ export function ChatPractice() {
         )
       );
     } catch {
-      setHistory(parlerHistoryFromDevice());
+      setHistory(parlerHistoryFromDevice(lang));
       setHistoryError(
         "Chats stay on this device. Server history needs a database on the live site."
       );
     }
-  }, []);
+  }, [fetch, lang]);
 
   const persistMessages = useCallback(
     (id: string, msgs?: Msg[]) => {
       const run = async () => {
         const snapshot = msgs ?? messagesRef.current;
-        saveParlerLog(id, snapshot);
+        saveParlerLog(id, snapshot, lang);
         if (id.startsWith("local-")) {
-          setHistory(parlerHistoryFromDevice());
+          setHistory(parlerHistoryFromDevice(lang));
           return;
         }
         try {
@@ -246,13 +258,13 @@ export function ChatPractice() {
           });
           if (res.ok) void refreshHistory();
           else {
-            setHistory(parlerHistoryFromDevice());
+            setHistory(parlerHistoryFromDevice(lang));
             setHistoryError(
               "Chats stay on this device. Server history needs a database on the live site."
             );
           }
         } catch {
-          setHistory(parlerHistoryFromDevice());
+          setHistory(parlerHistoryFromDevice(lang));
           setHistoryError(
             "Chats stay on this device. Server history needs a database on the live site."
           );
@@ -261,7 +273,7 @@ export function ChatPractice() {
       persistChain.current = persistChain.current.then(run, run);
       return persistChain.current;
     },
-    [refreshHistory]
+    [fetch, lang, refreshHistory]
   );
 
   const schedulePersist = useCallback(
@@ -299,7 +311,7 @@ export function ChatPractice() {
       "Chats stay on this device. Server history needs a database on the live site."
     );
     return localId;
-  }, [conversationId]);
+  }, [conversationId, fetch]);
 
   useEffect(() => {
     Promise.all([
@@ -333,13 +345,13 @@ export function ChatPractice() {
         const listData = await listRes.json();
         if (cancelled) return;
         if (!listRes.ok) {
-          const localItems = parlerHistoryFromDevice();
+          const localItems = parlerHistoryFromDevice(lang);
           setHistory(localItems);
           setHistoryError(
             "Chats stay on this device. Server history needs a database on the live site."
           );
           if (localItems[0]) {
-            const chat = getChatLog(localItems[0].id);
+            const chat = getChatLog(localItems[0].id, lang);
             if (chat) {
               setConversationId(chat.id);
               const restored: Msg[] = chat.messages.map((m) => ({
@@ -401,13 +413,13 @@ export function ChatPractice() {
           }
         }
       } catch {
-        const localItems = parlerHistoryFromDevice();
+        const localItems = parlerHistoryFromDevice(lang);
         setHistory(localItems);
         setHistoryError(
           "Chats stay on this device. Server history needs a database on the live site."
         );
         if (localItems[0]) {
-          const chat = getChatLog(localItems[0].id);
+          const chat = getChatLog(localItems[0].id, lang);
           if (chat) {
             setConversationId(chat.id);
             const restored: Msg[] = chat.messages.map((m) => ({
@@ -470,8 +482,8 @@ export function ChatPractice() {
     }
     const localId = `local-${crypto.randomUUID()}`;
     setConversationId(localId);
-    saveParlerLog(localId, [GREETING]);
-    setHistory(parlerHistoryFromDevice());
+    saveParlerLog(localId, [GREETING], lang);
+    setHistory(parlerHistoryFromDevice(lang));
     setHistoryError(
       "Chats stay on this device. Server history needs a database on the live site."
     );
@@ -479,7 +491,7 @@ export function ChatPractice() {
 
   async function openConversation(id: string) {
     if (id.startsWith("local-")) {
-      const chat = getChatLog(id);
+      const chat = getChatLog(id, lang);
       if (!chat) {
         setError("That chat could not be opened.");
         return;
@@ -502,7 +514,7 @@ export function ChatPractice() {
       const data = await res.json();
       const conv = data.conversation;
       if (!conv) {
-        const local = getChatLog(id);
+        const local = getChatLog(id, lang);
         if (local) {
           setConversationId(local.id);
           setMessages(
@@ -542,7 +554,7 @@ export function ChatPractice() {
   }
 
   async function removeConversation(id: string) {
-    deleteChatLog(id);
+    deleteChatLog(id, lang);
     try {
       if (!id.startsWith("local-")) {
         await fetch(`/api/conversations/${id}`, {
@@ -556,13 +568,13 @@ export function ChatPractice() {
         await refreshHistory();
       }
     } catch {
-      setHistory(parlerHistoryFromDevice());
+      setHistory(parlerHistoryFromDevice(lang));
       setHistoryError("That chat could not be deleted.");
     }
   }
 
   async function send(text?: string) {
-    const content = (text ?? input).trim();
+    const content = (text ?? kana.finish(input)).trim();
     if (!content || pending) return;
     const last = messages[messages.length - 1];
     const retryingSame =
@@ -616,7 +628,7 @@ export function ChatPractice() {
       setMessages(withReply);
       messagesRef.current = withReply;
       if (id) {
-        saveParlerLog(id, withReply);
+        saveParlerLog(id, withReply, lang);
         schedulePersist(id, withReply);
       }
       if (data.provider) setProvider(data.provider);
@@ -638,7 +650,7 @@ export function ChatPractice() {
     messages.length <= 1 && messages[0]?.role === "assistant" && !pending;
 
   return (
-    <section className="mx-auto flex h-[calc(100dvh-6rem)] w-full max-w-6xl min-h-0 min-w-0 flex-col overflow-hidden px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 sm:h-[calc(100dvh-7.75rem)] sm:px-6 sm:pt-2 lg:px-8">
+    <section className="mx-auto flex h-[calc(100dvh-6.5rem)] w-full min-h-[38rem] max-w-6xl min-w-0 flex-col overflow-hidden px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 sm:h-[calc(100dvh-8rem)] sm:px-6 sm:pt-2 lg:px-8">
       <div className="mb-2 shrink-0">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="min-w-0">
@@ -646,7 +658,7 @@ export function ChatPractice() {
               Conversation
             </p>
             <h1 className="brand-display text-xl font-extrabold text-paper sm:text-3xl">
-              Talk with Plume
+              Talk with Lune
             </h1>
           </div>
           <p className="text-xs text-mist/70">
@@ -659,7 +671,7 @@ export function ChatPractice() {
           data-testid="chat-engine-status"
         >
           <p className="text-sm font-semibold text-paper">{engine.title}</p>
-          <p className="mt-0.5 text-xs leading-snug text-mist/80 sm:leading-relaxed">
+          <p className={`mt-0.5 text-xs leading-snug text-mist/80 sm:leading-relaxed ${isJa ? "max-sm:line-clamp-1" : ""}`}>
             {engine.detail}
           </p>
         </div>
@@ -734,11 +746,11 @@ export function ChatPractice() {
             hintClassName="hidden sm:block"
             onGlossChange={(on) => {
               setGlossOn(on);
-              writeGlossEnabled(on);
+              writeGlossEnabled(on, lang);
             }}
             onPronChange={(on) => {
               setPronOn(on);
-              writePronunciationEnabled(on);
+              writePronunciationEnabled(on, lang);
             }}
           />
 
@@ -785,7 +797,22 @@ export function ChatPractice() {
                       Optional correction
                     </summary>
                     <p className="mt-2 text-paper">
-                      Try: « {m.correction.suggested} »
+                      {isJa ? (
+                        <>
+                          Try:{" "}
+                          <span className="inline-block align-middle text-base">
+                            <HoverSaveWords
+                              text={m.correction.suggested}
+                              glossEnabled={glossOn}
+                              pronunciationEnabled={pronOn}
+                              onSaved={(_w, msg) => setAnkiHint(msg)}
+                              onError={(msg) => setAnkiHint(msg)}
+                            />
+                          </span>
+                        </>
+                      ) : (
+                        <>Try: « {m.correction.suggested} »</>
+                      )}
                     </p>
                     {m.correction.explanation && (
                       <p className="mt-1 leading-relaxed">
@@ -807,14 +834,14 @@ export function ChatPractice() {
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-citrus [animation-delay:120ms]" />
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-citrus [animation-delay:240ms]" />
                 </span>
-                Plume is writing…
+                Lune is writing…
               </div>
             )}
           </div>
 
           {showStarters && (
             <div className="mt-2 flex shrink-0 gap-2 overflow-x-auto pb-1">
-              {STARTERS.map((starter) => (
+              {(isJa ? JA_CHAT_STARTERS : STARTERS).map((starter) => (
                 <button
                   key={starter}
                   type="button"
@@ -822,6 +849,7 @@ export function ChatPractice() {
                   className="shrink-0 whitespace-nowrap rounded-full border border-[var(--line)] px-3 py-1.5 text-xs text-mist transition hover:border-citrus/40 hover:text-paper"
                 >
                   {starter}
+                  {isJa && <span className="ml-1.5 text-[11px] text-mist/60">{JA_STARTER_GLOSS[starter]}</span>}
                 </button>
               ))}
             </div>
@@ -842,12 +870,14 @@ export function ChatPractice() {
               inputMode="text"
               autoComplete="off"
               autoCorrect="off"
-              spellCheck
+              spellCheck={!isJa}
               enterKeyHint="send"
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              lang={isJa ? "ja" : undefined}
+              aria-label={isJa ? "Message in Japanese, romaji or English" : undefined}
+              onChange={(e) => setInput(kana.convert(e))}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (e.key === "Enter" && !e.shiftKey && !isImeComposing(e)) {
                   e.preventDefault();
                   void send();
                 }
@@ -859,7 +889,7 @@ export function ChatPractice() {
                   el.focus({ preventScroll: true });
                 });
               }}
-              placeholder="Écris en français…"
+              placeholder={isJa ? "メッセージ…" : "Écris en français…"}
               className="pointer-events-auto relative z-50 min-h-[2.75rem] w-full min-w-0 flex-1 resize-none touch-manipulation select-text rounded-[1.75rem] border border-[var(--line)] bg-[#f4fafb] px-4 py-2.5 text-base leading-snug text-black outline-none placeholder:text-black/40 focus:border-citrus/50 sm:min-h-[3.25rem] sm:px-5 sm:py-3 sm:text-lg"
               style={{ WebkitUserSelect: "text", userSelect: "text" }}
             />
@@ -868,12 +898,16 @@ export function ChatPractice() {
               disabled={!canSend || pending}
               className="relative z-50 min-h-11 shrink-0 touch-manipulation rounded-full bg-citrus px-4 py-2.5 text-sm font-semibold text-ink hover:bg-citrus-dim disabled:opacity-40 sm:px-6 sm:py-3 sm:text-base"
             >
-              Envoyer
+              {isJa ? "送信" : "Envoyer"}
             </button>
           </form>
-          <p className="mt-1.5 text-[11px] text-mist/50">
-            Enter sends. Shift+Enter adds a new line.
-          </p>
+          {isJa ? (
+            <KanaTypingToggle compact className="mt-1.5" />
+          ) : (
+            <p className="mt-1.5 text-[11px] text-mist/50">
+              Enter sends. Shift+Enter adds a new line.
+            </p>
+          )}
           {error && (
             <div className="mt-2 flex flex-wrap items-center gap-2" role="alert">
               <p className="text-xs text-ember">{error}</p>
