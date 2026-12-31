@@ -5,6 +5,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { isImeComposing } from "@/lib/language";
 import { fetcherFor } from "@/lib/lang-fetch";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { upsertChatLog } from "@/lib/chat-log";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -67,6 +68,7 @@ export function GrammarChatPopup({
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sentKey = useRef<string>("");
+  const chatId = useRef<string>("");
 
   useEffect(() => {
     if (!open) return;
@@ -75,10 +77,17 @@ export function GrammarChatPopup({
       .join("\n")}`;
     if (sentKey.current === key && messages.length) return;
     sentKey.current = key;
+    chatId.current = `grammar-${crypto.randomUUID()}`;
     const prompt = isJa ? notesPrompt(notes, original, corrected, true).slice(0, 4000) : notesPrompt(notes, original, corrected);
     const first: Msg[] = [{ role: "user", content: prompt }];
     setMessages(first);
     setError(null);
+    upsertChatLog({
+      id: chatId.current,
+      source: "grammar",
+      title: original.trim() || "Ask Lune",
+      messages: first,
+    }, lang);
     startTransition(async () => {
       try {
         const res = await fetch("/api/grammar-chat", {
@@ -93,10 +102,17 @@ export function GrammarChatPopup({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Chat failed");
-        setMessages([
+        const withReply: Msg[] = [
           ...first,
           { role: "assistant", content: String(data.reply || "…") },
-        ]);
+        ];
+        setMessages(withReply);
+        upsertChatLog({
+          id: chatId.current,
+          source: "grammar",
+          title: original.trim() || "Ask Lune",
+          messages: withReply,
+        }, lang);
       } catch {
         setError("Could not reach Lune. Try again in a moment.");
         setMessages(first);
@@ -133,6 +149,14 @@ export function GrammarChatPopup({
     setMessages(next);
     setInput("");
     setError(null);
+    if (chatId.current) {
+      upsertChatLog({
+        id: chatId.current,
+        source: "grammar",
+        title: original.trim() || "Ask Lune",
+        messages: next,
+      }, lang);
+    }
     startTransition(async () => {
       try {
         const res = await fetch("/api/grammar-chat", {
@@ -147,10 +171,19 @@ export function GrammarChatPopup({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Chat failed");
-        setMessages([
+        const withReply: Msg[] = [
           ...next,
           { role: "assistant", content: String(data.reply || "…") },
-        ]);
+        ];
+        setMessages(withReply);
+        if (chatId.current) {
+          upsertChatLog({
+            id: chatId.current,
+            source: "grammar",
+            title: original.trim() || "Ask Lune",
+            messages: withReply,
+          }, lang);
+        }
       } catch {
         setError("Could not reach Lune. Try again in a moment.");
       }

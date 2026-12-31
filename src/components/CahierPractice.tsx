@@ -22,6 +22,7 @@ import {
   type CahierMessage,
   type LocalDeck,
 } from "@/lib/cahier-store";
+import { upsertChatLog } from "@/lib/chat-log";
 import { JaText, KanaTypingToggle, useKanaInput } from "@/components/JapaneseText";
 import { useLanguage } from "@/components/LanguageProvider";
 import { isImeComposing, langMeta, quoteIn } from "@/lib/language";
@@ -187,7 +188,20 @@ export function CahierPractice() {
 
   const persistMessages = useCallback(
     async (id: string, msgs: CahierMessage[]) => {
-      saveLocalCahierChat(id, msgs);
+      const saved = saveLocalCahierChat(id, msgs);
+      upsertChatLog({
+        id,
+        source: "cahier",
+        title: saved.title,
+        createdAt: saved.createdAt,
+        updatedAt: saved.updatedAt,
+        messages: msgs.map((m) => ({
+          role: m.role,
+          content: m.content,
+          original: m.original,
+          intent: m.intent,
+        })),
+      }, lang);
       if (id.startsWith("local-")) {
         refreshLocalLists();
         return;
@@ -218,7 +232,7 @@ export function CahierPractice() {
         refreshLocalLists();
       }
     },
-    [fetch, saveLocalCahierChat, refreshLocalLists, refreshServerHistory]
+    [fetch, lang, saveLocalCahierChat, refreshLocalLists, refreshServerHistory]
   );
 
   const schedulePersist = useCallback(

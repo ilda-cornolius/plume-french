@@ -2,7 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
-      "ui/french-navigation-hints": false
+      "ui/french-navigation-hints": false,
+      "cursor/grammar-notes-days-89b5": false,
+      "main": false
     }
   }
 }
