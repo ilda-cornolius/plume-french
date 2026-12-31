@@ -4,7 +4,8 @@ import { auth } from "@/auth";
 import { resolveOwnerNoMint } from "@/lib/owner";
 import { rateLimitOk } from "@/lib/rate-limit";
 import { readJsonBodyCapped, requireJsonContentType } from "@/lib/api-guard";
-import { transaction, sql, type Query } from "@/lib/db";
+import { totals } from "@/lib/account-totals";
+import { transaction, sql } from "@/lib/db";
 import { ownerForLang } from "@/lib/language";
 import { importPractice } from "@/lib/import-practice";
 
@@ -21,20 +22,8 @@ const reply = (body: unknown, status = 200) => NextResponse.json(body, {
 async function account(req: Request) {
   const session = await auth();
   const owner = await resolveOwnerNoMint(req);
-  if (!session?.user?.email || !owner || owner.ownerId !== `google:${session.user.id || session.user.email}`) return null;
+  if (!session?.user?.email || !owner?.ownerId.startsWith("google:")) return null;
   return { id: owner.ownerId, email: session.user.email };
-}
-
-async function totals(query: Query, id: string) {
-  const [counts] = await query(`select
-    (select count(*)::int from conversations c where owner_id=$1 and exists
-      (select 1 from conversation_messages m where m.conversation_id=c.id and m.role='user')) conversations,
-    (select count(*)::int from vocabulary_lessons where owner_id=$1) lessons,
-    (select count(*)::int from flash_cards where owner_id=$1) cards,
-    (select count(*)::int from learner_decks where owner_id=$1) decks,
-    (select count(*)::int from grammar_day_summaries where owner_id=$1) summaries,
-    (select count(*)::int from device_imports where owner_id=$1) backups`, [id]);
-  return counts;
 }
 
 export async function GET(request: Request) {

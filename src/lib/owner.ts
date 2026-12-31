@@ -1,5 +1,7 @@
 import { cookies } from "next/headers";
 import { getIdentity } from "../../cursor/identity";
+import { googleOwner } from "./google-owner";
+import { sql, transaction } from "./db";
 import { auth } from "@/auth";
 import { rateLimitOk } from "@/lib/rate-limit";
 import {
@@ -48,24 +50,15 @@ export async function resolveOwnerNoMint(
     };
   }
 
-  try {
-    const session = await auth();
-    if (session?.user?.id) {
-      return {
-        ownerId: `google:${session.user.id}`,
-        newOwnerCookie: null,
-        label: session.user.name || session.user.email || "Google",
-      };
-    }
-    if (session?.user?.email) {
-      return {
-        ownerId: `google:${session.user.email}`,
-        newOwnerCookie: null,
-        label: session.user.name || session.user.email,
-      };
-    }
-  } catch {
-    // auth may be unconfigured
+  const session = await auth().catch(() => null);
+  if (session?.user?.id) {
+    // A failed link must never silently switch a signed-in user to anonymous storage.
+    const ownerId = await googleOwner(session.user.id, session.user.email, sql, transaction);
+    return {
+      ownerId,
+      newOwnerCookie: null,
+      label: session.user.name || session.user.email || "Google",
+    };
   }
 
   const jar = await cookies();

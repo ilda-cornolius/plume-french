@@ -13,12 +13,13 @@ const describe = (r: Omit<Totals,"backups">) =>
 export function Transfer({ email }: { email: string }) {
   const [preview, setPreview] = useState("");
   const [reports, setReports] = useState<Report[]>([]);
-  const [counts, setCounts] = useState<Record<string, Totals>>();
+  const [counts, setCounts] = useState<Record<string, Totals & {fingerprint:string}>>();
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function run(action: "preview" | "import" | "count") {
     setBusy(true);
+    setCounts(undefined);
     setStatus("Checking your account…");
     try {
       if (action !== "count") {
@@ -70,7 +71,9 @@ export function Transfer({ email }: { email: string }) {
     </div>}
     {counts && <div className="space-y-3 border-t border-mist/30 pt-5">
       <h2 className="text-xl font-semibold">Account totals</h2>
-      {Object.entries(counts).map(([lang,row])=><p className="text-mist" key={lang}>{label(lang)} · {describe(row)} · {row.backups} recovery snapshots</p>)}
+      <p className="text-sm text-mist">Matching codes on two devices mean both read the same saved records, including messages and backups.</p>
+      {Object.entries(counts).map(([lang,row])=><p className="text-mist" key={lang}>{label(lang)} · {describe(row)} · {row.backups} recovery {row.backups === 1 ? "snapshot" : "snapshots"}
+        <span className="block text-sm text-paper">Comparison code <code>{row.fingerprint}</code></span></p>)}
     </div>}
   </section>;
 }

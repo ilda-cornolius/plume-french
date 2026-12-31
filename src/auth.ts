@@ -41,6 +41,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     signIn: "/",
   },
   callbacks: {
+    jwt({ token, account, profile }) {
+      if (account?.provider === "google") {
+        if (!profile?.sub || profile.sub !== account.providerAccountId || profile.email_verified !== true)
+          throw new Error("Google did not verify this identity");
+        token.sub = "oidc:" + profile.sub;
+      }
+      return token;
+    },
     session({ session, token }) {
       if (session.user && token.sub) {
         session.user.id = token.sub;
