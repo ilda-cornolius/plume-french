@@ -3,7 +3,9 @@
 import { useLanguage } from "@/components/LanguageProvider";
 import { KanaTypingToggle, useKanaInput } from "@/components/JapaneseText";
 import { isImeComposing } from "@/lib/language";
-import { historyFetcherFor } from "@/lib/lang-fetch";
+import { historyFetcherFor, historyFellBackToDevice } from "@/lib/lang-fetch";
+import { DEVICE_HISTORY_NOTE } from "@/lib/conversation-device";
+import { lessonsFromIssues } from "@/lib/word-tips";
 import { JA_CHAT_GREETING, JA_CHAT_STARTERS, JA_STARTER_GLOSS } from "@/lib/ja/content";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -169,7 +171,11 @@ export function ChatPractice() {
         );
         return;
       }
-      setHistoryError(null);
+      setHistoryError(
+        data.store === "device" || historyFellBackToDevice(lang)
+          ? data.note || DEVICE_HISTORY_NOTE
+          : null
+      );
       if (data.ownerLabel) setOwnerLabel(data.ownerLabel);
       setHistory(
         (data.conversations || []).map(
@@ -189,7 +195,7 @@ export function ChatPractice() {
     } catch {
       setHistoryError("Past chats could not be loaded. You can still talk.");
     }
-  }, [fetch]);
+  }, [fetch, lang]);
 
   const persistMessages = useCallback(
     (id: string, msgs?: Msg[]) => {
@@ -209,8 +215,13 @@ export function ChatPractice() {
             }),
           });
           if (res.ok) void refreshHistory();
+          else {
+            setHistoryError(
+              "This chat could not be saved on the server. It is kept on this device."
+            );
+          }
         } catch {
-          // keep chatting even if save fails
+          setHistoryError(DEVICE_HISTORY_NOTE);
         }
       };
       persistChain.current = persistChain.current.then(run, run);
@@ -281,7 +292,11 @@ export function ChatPractice() {
               "Past chats could not be loaded. You can still talk."
           );
         } else {
-          setHistoryError(null);
+          setHistoryError(
+            listData.store === "device" || historyFellBackToDevice(lang)
+              ? listData.note || DEVICE_HISTORY_NOTE
+              : null
+          );
         }
         if (listData.ownerLabel) setOwnerLabel(listData.ownerLabel);
         const items: ConvSummary[] = (listData.conversations || []).map(
@@ -289,8 +304,9 @@ export function ChatPractice() {
         );
         setHistory(items);
 
-        if (items[0]) {
-          const detailRes = await fetch(`/api/conversations/${items[0].id}`, {
+        const latestChat = items.find((item) => item.preview) || items[0];
+        if (latestChat) {
+          const detailRes = await fetch(`/api/conversations/${latestChat.id}`, {
             credentials: "include",
           });
           const detail = await detailRes.json();
@@ -328,6 +344,7 @@ export function ChatPractice() {
           if (created.conversation?.id) {
             setConversationId(created.conversation.id);
             void persistMessages(created.conversation.id, [GREETING]);
+            void refreshHistory();
           }
         }
       } catch {
@@ -490,6 +507,29 @@ export function ChatPractice() {
       setMessages(withReply);
       messagesRef.current = withReply;
       if (id) schedulePersist(id, withReply);
+      if (correction) {
+        void lessonsFromIssues(
+          [
+            {
+              type: "vocabulary",
+              original: correction.original,
+              suggestion: correction.suggested,
+              explanation: correction.explanation,
+            },
+          ],
+          lang,
+          "chat",
+          id
+        ).then((lessons) => {
+          if (!lessons.length) return;
+          return fetch("/api/lessons", {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lessons }),
+          });
+        });
+      }
       if (data.provider) setProvider(data.provider);
     } catch (err) {
       const message =

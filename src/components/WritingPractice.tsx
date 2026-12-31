@@ -3,7 +3,11 @@
 import { useLanguage } from "@/components/LanguageProvider";
 import { KanaTypingToggle, useKanaInput } from "@/components/JapaneseText";
 import { isImeComposing, langMeta } from "@/lib/language";
-import { historyFetcherFor } from "@/lib/lang-fetch";
+import { historyFetcherFor, historyFellBackToDevice } from "@/lib/lang-fetch";
+import { DEVICE_HISTORY_NOTE } from "@/lib/conversation-device";
+import { lessonsFromIssues, type WordTipIssue } from "@/lib/word-tips";
+import type { VocabularyLesson } from "@/lib/lessons";
+import { WordTipsList } from "@/components/WordTipsList";
 import { JA_WRITING_EXAMPLES } from "@/lib/ja/content";
 import { localTokens } from "@/lib/ja/client-gloss";
 import { contentReading } from "@/lib/ja/tokenizer";
@@ -23,12 +27,7 @@ import { GrammarChatPopup } from "@/components/GrammarChatPopup";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 
-type Issue = {
-  type: string;
-  original: string;
-  suggestion: string;
-  explanation: string;
-};
+type Issue = WordTipIssue;
 
 type RewriteResult = {
   original: string;
@@ -44,6 +43,7 @@ type ConvSummary = {
   id: string;
   title: string;
   updatedAt: string;
+  preview: string | null;
 };
 
 const EXAMPLES = [
@@ -118,11 +118,28 @@ export function WritingPractice() {
   const [glossOn, setGlossOn] = useState(true);
   const [pronOn, setPronOn] = useState(true);
   const [grammarChatOpen, setGrammarChatOpen] = useState(false);
+  const [historyNote, setHistoryNote] = useState<string | null>(null);
+  const [lessons, setLessons] = useState<VocabularyLesson[]>([]);
+  const restored = useState({ current: false })[0];
 
   useEffect(() => {
     setGlossOn(readGlossEnabled(lang));
     setPronOn(readPronunciationEnabled(lang));
   }, [lang]);
+
+  const refreshLessons = useCallback(async () => {
+    try {
+      const res = await fetch("/api/lessons", { credentials: "include" });
+      const data = await res.json();
+      if (data.ownerLabel) setOwnerLabel(data.ownerLabel);
+      if (data.store === "device" || historyFellBackToDevice(lang)) {
+        setHistoryNote(data.note || DEVICE_HISTORY_NOTE);
+      }
+      setLessons(Array.isArray(data.lessons) ? data.lessons : []);
+    } catch {
+      setHistoryNote(DEVICE_HISTORY_NOTE);
+    }
+  }, [fetch, lang]);
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -131,19 +148,31 @@ export function WritingPractice() {
       });
       const data = await res.json();
       if (data.ownerLabel) setOwnerLabel(data.ownerLabel);
-      setHistory(
-        (data.conversations || []).map(
-          (c: { id: string; title: string; updatedAt: string }) => ({
-            id: c.id,
-            title: c.title,
-            updatedAt: c.updatedAt,
-          })
-        )
+      if (!res.ok) {
+        setHistoryNote(
+          data.error ||
+            "Past writing could not be loaded from the server. Saved tips stay on this device."
+        );
+      } else if (data.store === "device" || historyFellBackToDevice(lang)) {
+        setHistoryNote(data.note || DEVICE_HISTORY_NOTE);
+      } else {
+        setHistoryNote(null);
+      }
+      const items = (data.conversations || []).map(
+        (c: { id: string; title: string; updatedAt: string; preview?: string | null }) => ({
+          id: c.id,
+          title: c.title,
+          updatedAt: c.updatedAt,
+          preview: c.preview ?? null,
+        })
       );
+      setHistory(items);
+      return items as ConvSummary[];
     } catch {
-      // ignore
+      setHistoryNote(DEVICE_HISTORY_NOTE);
+      return [] as ConvSummary[];
     }
-  }, [fetch]);
+  }, [fetch, lang]);
 
   useEffect(() => {
     fetch("/api/correct")
@@ -153,8 +182,18 @@ export function WritingPractice() {
         setActiveProvider(d.active || null);
       })
       .catch(() => setAiReady(false));
-    void refreshHistory();
-  }, [fetch, refreshHistory]);
+    void (async () => {
+      const items = await refreshHistory();
+      await refreshLessons();
+      const latestSaved = items.find((item) => item.preview) || items[0];
+      if (!restored.current && latestSaved) {
+        restored.current = true;
+        await openWriting(latestSaved.id);
+      }
+    })();
+    // Restore the latest rewrite once so Word tips survive a reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetch, refreshHistory, refreshLessons]);
 
   async function saveWritingSession(data: RewriteResult) {
     try {
@@ -169,9 +208,18 @@ export function WritingPractice() {
         const created = await createRes.json();
         id = (created.conversation?.id as string | undefined) ?? null;
         if (id) setActiveId(id);
+        if (!createRes.ok || !id) {
+          setHistoryNote(
+            created.error ||
+              "This rewrite could not be saved on the server. It is kept on this device."
+          );
+        }
       }
-      if (!id) return;
-      await fetch(`/api/conversations/${id}`, {
+      if (!id) {
+        setHistoryNote(DEVICE_HISTORY_NOTE);
+        return;
+      }
+      const saveRes = await fetch(`/api/conversations/${id}`, {
         method: "PUT",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -183,7 +231,7 @@ export function WritingPractice() {
               content: data.corrected,
               meta: {
                 intent: data.intent,
-                issues: isJa ? fitIssues(data.issues, 1900 - data.intent.length) : data.issues,
+                issues: fitIssues(data.issues, 1900 - data.intent.length),
                 source: data.source,
                 model: data.model,
               },
@@ -191,9 +239,29 @@ export function WritingPractice() {
           ],
         }),
       });
+      if (!saveRes.ok) {
+        setHistoryNote(
+          "This rewrite could not be saved on the server. It is kept on this device."
+        );
+      }
+      const lessonPayload = await lessonsFromIssues(
+        data.issues || [],
+        lang,
+        "writing",
+        id
+      );
+      if (lessonPayload.length) {
+        await fetch("/api/lessons", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lessons: lessonPayload }),
+        });
+      }
       void refreshHistory();
+      void refreshLessons();
     } catch {
-      // ignore
+      setHistoryNote(DEVICE_HISTORY_NOTE);
     }
   }
 
@@ -215,17 +283,31 @@ export function WritingPractice() {
       if (userMsg) setText(userMsg.content);
       if (asst) {
         const meta = (asst.meta || {}) as Partial<RewriteResult>;
+        let issues = Array.isArray(meta.issues) ? (meta.issues as Issue[]) : [];
+        if (!issues.length) {
+          const lessonRes = await fetch("/api/lessons", { credentials: "include" });
+          const lessonData = await lessonRes.json();
+          const matched = (lessonData.lessons || []).filter(
+            (lesson: VocabularyLesson) => lesson.sourceId === conv.id
+          ) as VocabularyLesson[];
+          issues = matched.map((lesson) => ({
+            type: lesson.type,
+            original: lesson.original,
+            suggestion: lesson.suggestion,
+            explanation: lesson.explanation,
+          }));
+        }
         setResult({
           original: userMsg?.content || "",
           corrected: asst.content,
           intent: String(meta.intent || ""),
-          issues: Array.isArray(meta.issues) ? (meta.issues as Issue[]) : [],
+          issues,
           source: (meta.source as RewriteResult["source"]) || "local-ai",
           model: meta.model,
         });
       }
     } catch {
-      // ignore
+      setHistoryNote("That rewrite could not be opened. Try again.");
     }
   }
 
@@ -371,6 +453,11 @@ export function WritingPractice() {
               </li>
             )}
           </ul>
+          {historyNote && (
+            <p className="mt-2 px-1 text-[11px] leading-snug text-ember" data-testid="history-note">
+              {historyNote}
+            </p>
+          )}
         </aside>
 
         <div className="min-w-0">
@@ -506,41 +593,47 @@ export function WritingPractice() {
               </div>
 
               {wordTips.length > 0 && (
-                <section aria-labelledby="word-tips-heading">
+                <WordTipsList
+                  issues={wordTips}
+                  glossOn={glossOn}
+                  pronOn={pronOn}
+                  onSaved={setAnkiMsg}
+                  onError={setAnkiMsg}
+                />
+              )}
+
+              {lessons.length > 0 && (
+                <section aria-labelledby="saved-lessons-heading" data-testid="saved-lessons">
                   <h3
-                    id="word-tips-heading"
+                    id="saved-lessons-heading"
                     className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-mist"
                   >
-                    Word tips
+                    Saved vocabulary lessons
                   </h3>
                   <ul className="space-y-3">
-                    {wordTips.map((issue, i) => (
+                    {lessons.slice(0, 12).map((lesson) => (
                       <li
-                        key={`word-${issue.original}-${i}`}
+                        key={lesson.id}
                         className="panel-interactive rounded-xl px-4 py-3"
                       >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-full bg-ink-3 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-citrus">
-                            {typeLabel[issue.type] || issue.type}
-                          </span>
-                          {issue.original && issue.suggestion && (
-                            <span className="text-sm text-mist">
-                              <span className="text-ember/90">{issue.original}</span>
-                              <span className="mx-2 text-mist/40">→</span>
-                              <span className="text-paper">
-                                <HoverSaveWords
-                                  text={issue.suggestion}
-                                  glossEnabled={glossOn}
-                                  pronunciationEnabled={pronOn}
-                                  onSaved={(_w, msg) => setAnkiMsg(msg)}
-                                  onError={(msg) => setAnkiMsg(msg)}
-                                />
-                              </span>
-                            </span>
-                          )}
-                        </div>
+                        <p className="text-sm text-mist">
+                          <span className="text-ember/90">{lesson.original}</span>
+                          <span className="mx-2 text-mist/40">→</span>
+                          <span className="text-paper">{lesson.suggestion}</span>
+                        </p>
+                        {lesson.words.length > 0 && (
+                          <ul className="mt-2 space-y-1">
+                            {lesson.words.map((word, i) => (
+                              <li key={`${lesson.id}-${word.word}-${i}`} className="text-sm text-mist">
+                                <span className="font-semibold text-paper">{word.word}</span>
+                                {word.meaning ? ` · ${word.meaning}` : ""}
+                                {word.pronunciation ? ` · ${word.pronunciation}` : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                         <p className="mt-2 text-sm leading-relaxed text-mist">
-                          {issue.explanation}
+                          {lesson.explanation}
                         </p>
                       </li>
                     ))}
@@ -582,15 +675,7 @@ export function WritingPractice() {
                             <span className="text-sm text-mist">
                               <span className="text-ember/90">{issue.original}</span>
                               <span className="mx-2 text-mist/40">→</span>
-                              <span className="text-paper">
-                                <HoverSaveWords
-                                  text={issue.suggestion}
-                                  glossEnabled={glossOn}
-                                  pronunciationEnabled={pronOn}
-                                  onSaved={(_w, msg) => setAnkiMsg(msg)}
-                                  onError={(msg) => setAnkiMsg(msg)}
-                                />
-                              </span>
+                              <span className="text-paper">{issue.suggestion}</span>
                             </span>
                           )}
                         </div>

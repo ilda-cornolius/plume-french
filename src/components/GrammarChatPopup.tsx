@@ -3,7 +3,7 @@
 import { JaText } from "@/components/JapaneseText";
 import { useLanguage } from "@/components/LanguageProvider";
 import { isImeComposing } from "@/lib/language";
-import { fetcherFor } from "@/lib/lang-fetch";
+import { historyFetcherFor } from "@/lib/lang-fetch";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 type Msg = { role: "user" | "assistant"; content: string };
@@ -59,14 +59,57 @@ export function GrammarChatPopup({
 }: Props) {
   const lang = useLanguage();
   const isJa = lang === "ja";
-  const fetch = fetcherFor(lang);
+  const fetch = historyFetcherFor(lang);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sentKey = useRef<string>("");
+
+  async function persistGrammar(id: string, next: Msg[]) {
+    try {
+      await fetch(`/api/conversations/${id}`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: next.map((m) => ({ role: m.role, content: m.content })),
+        }),
+      });
+    } catch {
+      setError("This Ask Lune chat could not be saved. It stays on this device if history fallback is on.");
+    }
+  }
+
+  async function ensureGrammarConversation(): Promise<string | null> {
+    if (conversationId) return conversationId;
+    try {
+      const listRes = await fetch("/api/conversations?kind=grammar", {
+        credentials: "include",
+      });
+      const listData = await listRes.json();
+      const existing = (listData.conversations || [])[0];
+      if (existing?.id) {
+        setConversationId(existing.id);
+        return existing.id as string;
+      }
+      const createRes = await fetch("/api/conversations", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "grammar" }),
+      });
+      const created = await createRes.json();
+      const id = created.conversation?.id as string | undefined;
+      if (id) setConversationId(id);
+      return id || null;
+    } catch {
+      return null;
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -81,6 +124,25 @@ export function GrammarChatPopup({
     setError(null);
     startTransition(async () => {
       try {
+        const listRes = await fetch("/api/conversations?kind=grammar", {
+          credentials: "include",
+        });
+        const listData = await listRes.json();
+        const latest = (listData.conversations || [])[0];
+        if (latest?.id) {
+          const detailRes = await fetch(`/api/conversations/${latest.id}`, {
+            credentials: "include",
+          });
+          const detail = await detailRes.json();
+          const restored: Msg[] = (detail.conversation?.messages || [])
+            .filter((m: { role: string }) => m.role === "user" || m.role === "assistant")
+            .map((m: Msg) => ({ role: m.role, content: m.content }));
+          if (restored.length > 1 && restored[0]?.content === prompt) {
+            setConversationId(latest.id);
+            setMessages(restored);
+            return;
+          }
+        }
         const res = await fetch("/api/grammar-chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -93,10 +155,13 @@ export function GrammarChatPopup({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Chat failed");
-        setMessages([
+        const next: Msg[] = [
           ...first,
           { role: "assistant", content: String(data.reply || "…") },
-        ]);
+        ];
+        setMessages(next);
+        const id = await ensureGrammarConversation();
+        if (id) await persistGrammar(id, next);
       } catch {
         setError("Could not reach Lune. Try again in a moment.");
         setMessages(first);
@@ -147,10 +212,13 @@ export function GrammarChatPopup({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Chat failed");
-        setMessages([
+        const replied: Msg[] = [
           ...next,
           { role: "assistant", content: String(data.reply || "…") },
-        ]);
+        ];
+        setMessages(replied);
+        const id = await ensureGrammarConversation();
+        if (id) await persistGrammar(id, replied);
       } catch {
         setError("Could not reach Lune. Try again in a moment.");
       }

@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 
@@ -12,6 +12,11 @@ function databaseUrl(): string {
 /** Vercel functions do not keep in-memory PGlite across invocations. */
 function requiresHostedPostgres(): boolean {
   return Boolean(process.env.VERCEL?.trim());
+}
+
+export function databaseUnavailableMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) return error.message;
+  return "Conversation database is unavailable.";
 }
 
 export async function sql<T = Record<string, unknown>>(
@@ -36,7 +41,11 @@ export async function sql<T = Record<string, unknown>>(
 }
 
 async function startLocal(): Promise<PGlite> {
-  const db = new PGlite();
+  // File-backed so a later visit on this machine still sees saved history.
+  // Hosted Vercel still requires DATABASE_URL; this path is local/dev only.
+  const dir = ".data/lune-pglite";
+  await mkdir(dir, { recursive: true });
+  const db = new PGlite(dir);
   const files = (await readdir("migrations").catch(() => []))
     .filter((f) => f.endsWith(".sql"))
     .sort();

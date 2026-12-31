@@ -39,7 +39,7 @@ Until these are set, the nav shows “Google login off”; the rest of the app s
 
 ## Features
 
-- **Écrire** — Franglais → French (Gemini); XP / levels / streaks; **Save phrase to AnkiWeb** uses the remembered deck; past sessions restored
+- **Écrire** — Franglais → French (Gemini); XP / levels / streaks; **Save phrase to AnkiWeb** uses the remembered deck; past sessions and Word tips restored
 - **Parler** — conversation chat (Gemini) with **server-side history** (Postgres on publish / PGlite locally)
 - **Cahier** — mixed French/English chat with rewrite, word help, saved history, next-topic prompts, and a new in-app deck from the conversation. AnkiWeb save uses the remembered deck. If the live site has no database, Cahier history and decks stay on the device.
 - **Hover → Anki** — hover (or tap) a word → pick an Anki deck, then save. The chosen deck name is remembered for later saves.
@@ -53,7 +53,7 @@ Until these are set, the nav shows “Google login off”; the rest of the app s
 
 The **French / Japanese** toggle in the header switches every feature. French is the default and the choice is remembered in the browser. Japanese mode adds word segmentation, furigana, romaji, IME-safe Enter handling and optional romaji → kana typing. It works with Gemini or with the built-in engine in `src/lib/ja/`.
 
-History, decks, progress and the remembered Anki deck are separate per language. French keeps its original storage, so existing data is unchanged. Japanese rows in the database use the owner id `<owner>#lang=ja`, which needs no migration. When the server store is unavailable, Japanese writing and chat history is kept on the device.
+History, decks, progress and the remembered Anki deck are separate per language. French keeps its original storage, so existing data is unchanged. Japanese rows in the database use the owner id `<owner>#lang=ja`, which needs no migration. When the server store is unavailable, French and Japanese writing, chat, Ask Lune, and vocabulary lessons stay on the device, and the page says so.
 
 To make a new feature language-aware:
 
@@ -62,7 +62,7 @@ To make a new feature language-aware:
 - Namespace storage with `langKey(key, lang)` on the device and `storageOwner(owner, request)` in database routes.
 - Use `<HoverSaveWords>` for word help and `isImeComposing(e)` in Enter-key handlers.
 
-Checks: `npx tsx scripts/japanese-mode-check.mts`
+Checks: `npx tsx scripts/japanese-mode-check.mts` and `npx tsx scripts/saved-history-check.mts`
 
 `src/lib/ja/jmdict-data.ts` is derived from JMdict, the property of the Electronic Dictionary Research and Development Group, and is used in conformance with the [Group's licence](https://www.edrdg.org/edrdg/licence.html) (CC BY-SA 4.0).
 
@@ -117,8 +117,9 @@ Custom domain `lune.global`: add it under the Vercel project **Settings → Doma
 
 - `cursor-app.json` + `migrations/001_conversations.sql` → hosted Postgres (`DATABASE_URL`)
 - Local/dev: in-memory PGlite (no setup). Build runs `node scripts/migrate.mjs` when `DATABASE_URL` is set.
-- Vercel: `DATABASE_URL` is required for conversation storage.
+- Vercel: `DATABASE_URL` is required for conversation and vocabulary-lesson storage. Without it, `/api/conversations` returns `DATABASE_URL is required on Vercel so conversations persist.` The site then keeps history on the device.
 - Cahier reuses that conversation store (`kind=cahier`) and `learner_decks`. Without a database, Cahier keeps working history and decks in the browser.
+- Word tips are also saved in `vocabulary_lessons` (`migrations/003_vocabulary_lessons.sql`).
 
 ## Stack
 
