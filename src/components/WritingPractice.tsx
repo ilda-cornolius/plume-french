@@ -638,45 +638,6 @@ export function WritingPractice() {
                 />
               )}
 
-              {lessons.length > 0 && (
-                <section aria-labelledby="saved-lessons-heading" data-testid="saved-lessons">
-                  <h3
-                    id="saved-lessons-heading"
-                    className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-mist"
-                  >
-                    Saved vocabulary lessons
-                  </h3>
-                  <ul className="space-y-3">
-                    {lessons.slice(0, 12).map((lesson) => (
-                      <li
-                        key={lesson.id}
-                        className="panel-interactive rounded-xl px-4 py-3"
-                      >
-                        <p className="text-sm text-mist">
-                          <span className="text-ember/90">{lesson.original}</span>
-                          <span className="mx-2 text-mist/40">→</span>
-                          <span className="text-paper">{lesson.suggestion}</span>
-                        </p>
-                        {lesson.words.length > 0 && (
-                          <ul className="mt-2 space-y-1">
-                            {lesson.words.map((word, i) => (
-                              <li key={`${lesson.id}-${word.word}-${i}`} className="text-sm text-mist">
-                                <span className="font-semibold text-paper">{word.word}</span>
-                                {word.meaning ? ` · ${word.meaning}` : ""}
-                                {word.pronunciation ? ` · ${word.pronunciation}` : ""}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        <p className="mt-2 text-sm leading-relaxed text-mist">
-                          {lesson.explanation}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
               {grammarNotes.length > 0 && (
                 <section
                   aria-labelledby="grammar-notes-heading"
@@ -728,6 +689,45 @@ export function WritingPractice() {
                 Engine: {isJa && result.source === "local-ai" ? "built-in Japanese translator — sign in with Gemini configured for freer rewrites" : engineLabel(result)}
               </p>
             </div>
+          )}
+
+          {lessons.length > 0 && (
+            <section className="mt-8" aria-labelledby="saved-lessons-heading" data-testid="saved-lessons">
+              <h3
+                id="saved-lessons-heading"
+                className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-mist"
+              >
+                Saved vocabulary lessons
+              </h3>
+              <ul className="space-y-3">
+                {lessons.slice(0, 12).map((lesson) => (
+                  <li
+                    key={lesson.id}
+                    className="panel-interactive rounded-xl px-4 py-3"
+                  >
+                    <p className="text-sm text-mist">
+                      <span className="text-ember/90">{lesson.original}</span>
+                      <span className="mx-2 text-mist/40">→</span>
+                      <span className="text-paper">{lesson.suggestion}</span>
+                    </p>
+                    {lesson.words.length > 0 && (
+                      <ul className="mt-2 space-y-1">
+                        {lesson.words.map((word, i) => (
+                          <li key={`${lesson.id}-${word.word}-${i}`} className="text-sm text-mist">
+                            <span className="font-semibold text-paper">{word.word}</span>
+                            {word.meaning ? ` · ${word.meaning}` : ""}
+                            {word.pronunciation ? ` · ${word.pronunciation}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="mt-2 text-sm leading-relaxed text-mist">
+                      {lesson.explanation}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
       </div>
