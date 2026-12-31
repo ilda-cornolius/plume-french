@@ -1,7 +1,6 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import meSpeak from "mespeak";
+import config from "mespeak/src/mespeak_config.json";
+import frenchVoice from "mespeak/voices/fr.json";
 
 type SynthResult = { wav: Buffer; engine: "gemini" | "espeak" };
 
@@ -131,13 +130,16 @@ async function synthesizeGemini(text: string): Promise<Buffer | null> {
     },
   ];
 
+  const timeout = AbortSignal.timeout(4500);
   for (const model of models) {
     for (const body of bodies) {
+      if (timeout.aborted) return null;
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
           model
         )}:generateContent?key=${encodeURIComponent(apiKey)}`;
         const res = await fetch(url, {
+          signal: timeout,
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
@@ -154,47 +156,20 @@ async function synthesizeGemini(text: string): Promise<Buffer | null> {
   return null;
 }
 
-function runEspeak(bin: string, text: string, outFile: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      bin,
-      ["-v", "fr", "-s", "140", "-w", outFile, "--", text],
-      { stdio: ["ignore", "ignore", "pipe"] }
-    );
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error("Speech engine timed out"));
-    }, 8000);
-    child.on("error", (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (code === 0) resolve();
-      else reject(new Error("Speech engine failed"));
-    });
-  });
-}
+// Serverless runtimes have no system eSpeak executable. Load the French
+// dictionary once per warm function and produce the WAV entirely in memory.
+let initialized = false;
 
-async function synthesizeEspeak(text: string): Promise<Buffer | null> {
-  const bins = ["espeak-ng", "espeak"];
-  const dir = await mkdtemp(join(tmpdir(), "plume-speak-"));
-  const outFile = join(dir, "speech.wav");
-  try {
-    for (const bin of bins) {
-      try {
-        await runEspeak(bin, text, outFile);
-        const wav = await readFile(outFile);
-        if (wav.length > 44) return wav;
-      } catch {
-        // try the next local engine
-      }
-    }
-    return null;
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
+function synthesizeEspeak(text: string): Buffer | null {
+  if (!initialized) {
+    meSpeak.loadConfig(config);
+    meSpeak.loadVoice(frenchVoice);
+    initialized = true;
   }
+  const bytes = meSpeak.speak(text, { voice: "fr", speed: 145, rawdata: "buffer" });
+  if (!bytes || bytes.byteLength <= 44) return null;
+  const wav = Buffer.from(bytes);
+  return wav.toString("ascii", 0, 4) === "RIFF" ? wav : null;
 }
 
 export async function synthesizeFrenchSpeech(

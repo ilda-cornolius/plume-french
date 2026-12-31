@@ -3,8 +3,8 @@ export const SPEAK_FAIL_MESSAGE =
 
 type PlayResult = { ok: true } | { ok: false; message: string };
 
-let currentAudio: HTMLAudioElement | null = null;
-let currentUrl: string | null = null;
+let audioContext: AudioContext | undefined;
+let currentSource: AudioBufferSourceNode | undefined;
 let playToken = 0;
 
 function stopBrowserSpeech() {
@@ -16,46 +16,29 @@ function stopBrowserSpeech() {
   }
 }
 
-function stopSiteAudio() {
-  if (currentAudio) {
-    try {
-      currentAudio.pause();
-      currentAudio.removeAttribute("src");
-      currentAudio.load();
-    } catch {
-      // ignore
-    }
-    currentAudio = null;
-  }
-  if (currentUrl) {
-    URL.revokeObjectURL(currentUrl);
-    currentUrl = null;
-  }
-}
-
 export function stopFrenchSpeech() {
   playToken += 1;
   stopBrowserSpeech();
-  stopSiteAudio();
+  currentSource?.stop();
+  currentSource = undefined;
 }
 
-/** Call from the click handler so later audio.play() stays allowed. */
+/** Resume during the tap, before waiting for voices or fetching the WAV. */
 export function unlockFrenchAudio() {
   if (typeof window === "undefined") return;
   try {
-    const audio = new Audio();
-    audio.muted = true;
-    void audio.play().catch(() => {});
+    audioContext ??= new AudioContext();
+    if (audioContext.state !== "running") void audioContext.resume().catch(() => {});
   } catch {
-    // ignore
+    // Native speech may still be available.
   }
 }
 
-function frenchVoices(): SpeechSynthesisVoice[] {
-  if (typeof window === "undefined" || !window.speechSynthesis) return [];
-  return window.speechSynthesis.getVoices().filter((voice) =>
-    /^fr\b/i.test(voice.lang)
-  );
+function frenchVoice(): SpeechSynthesisVoice | undefined {
+  if (typeof window === "undefined" || !window.speechSynthesis) return undefined;
+  const voices = window.speechSynthesis.getVoices();
+  return voices.find(v => /^fr[-_]FR$/i.test(v.lang)) ??
+    voices.find(v => /^fr(?:[-_]|$)/i.test(v.lang));
 }
 
 function waitForVoices(timeoutMs: number): Promise<SpeechSynthesisVoice[]> {
@@ -75,7 +58,7 @@ function waitForVoices(timeoutMs: number): Promise<SpeechSynthesisVoice[]> {
   });
 }
 
-function speakInBrowser(text: string, token: number): Promise<boolean> {
+function speakInBrowser(text: string, token: number, voice: SpeechSynthesisVoice): Promise<boolean> {
   if (typeof window === "undefined" || !window.speechSynthesis) {
     return Promise.resolve(false);
   }
@@ -90,8 +73,7 @@ function speakInBrowser(text: string, token: number): Promise<boolean> {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "fr-FR";
     utterance.rate = 0.92;
-    const voice = frenchVoices()[0];
-    if (voice) utterance.voice = voice;
+    utterance.voice = voice;
 
     utterance.onstart = () => {
       if (token !== playToken) {
@@ -129,6 +111,11 @@ function speakInBrowser(text: string, token: number): Promise<boolean> {
         done(true);
       }
     }, 1200);
+
+    window.setTimeout(() => {
+      if (!settled && token === playToken) stopBrowserSpeech();
+      done(false);
+    }, 4000);
   });
 }
 
@@ -153,33 +140,26 @@ async function playSiteAudio(text: string, token: number): Promise<PlayResult> {
     return { ok: false, message };
   }
 
-  const blob = await res.blob();
-  if (token !== playToken) return { ok: false, message: SPEAK_FAIL_MESSAGE };
-  const url = URL.createObjectURL(blob);
-  const audio = new Audio(url);
-  currentAudio = audio;
-  currentUrl = url;
-
-  try {
-    await audio.play();
-  } catch {
-    stopSiteAudio();
+  const ctx = audioContext;
+  if (!ctx || ctx.state !== "running" || token !== playToken) {
     return { ok: false, message: SPEAK_FAIL_MESSAGE };
   }
-
-  await new Promise<void>((resolve) => {
-    const finish = () => {
-      audio.removeEventListener("ended", finish);
-      audio.removeEventListener("error", finish);
-      resolve();
-    };
-    audio.addEventListener("ended", finish);
-    audio.addEventListener("error", finish);
-  });
-
+  const buffer = await ctx.decodeAudioData(await res.arrayBuffer());
   if (token !== playToken) return { ok: false, message: SPEAK_FAIL_MESSAGE };
-  stopSiteAudio();
-  return { ok: true };
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(ctx.destination);
+  currentSource = source;
+  try {
+    await new Promise<void>((resolve) => {
+      source.onended = () => resolve();
+      source.start();
+    });
+  } finally {
+    source.disconnect();
+    if (currentSource === source) currentSource = undefined;
+  }
+  return token === playToken ? { ok: true } : { ok: false, message: SPEAK_FAIL_MESSAGE };
 }
 
 export async function playFrenchSpeech(raw: string): Promise<PlayResult> {
@@ -190,10 +170,11 @@ export async function playFrenchSpeech(raw: string): Promise<PlayResult> {
   const token = playToken;
 
   try {
-    const voices = await waitForVoices(350);
+    await waitForVoices(350).catch(() => []);
     if (token !== playToken) return { ok: false, message: SPEAK_FAIL_MESSAGE };
-    if (voices.length > 0) {
-      const spoke = await speakInBrowser(text, token);
+    const voice = frenchVoice();
+    if (voice) {
+      const spoke = await speakInBrowser(text, token, voice).catch(() => false);
       if (spoke && token === playToken) return { ok: true };
     }
     if (token !== playToken) return { ok: false, message: SPEAK_FAIL_MESSAGE };
