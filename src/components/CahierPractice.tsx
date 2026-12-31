@@ -76,6 +76,19 @@ function summariesFromLocal(store: Store): ConvSummary[] {
   }));
 }
 
+function mergeCahierHistory(
+  serverItems: ConvSummary[],
+  localItems: ConvSummary[]
+): ConvSummary[] {
+  const byId = new Map<string, ConvSummary>();
+  for (const item of serverItems) byId.set(item.id, item);
+  for (const item of localItems) {
+    const current = byId.get(item.id);
+    if (!current || item.updatedAt > current.updatedAt) byId.set(item.id, item);
+  }
+  return [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
 function deckSummariesFromLocal(store: Store): DeckSummary[] {
   return store.listLocalDecks().map((d) => ({
     id: d.id,
@@ -148,21 +161,20 @@ export function CahierPractice() {
       const data = await res.json();
       if (!res.ok) return false;
       if (data.ownerLabel) setOwnerLabel(data.ownerLabel);
-      setHistory(
-        (data.conversations || []).map(
-          (c: ConvSummary) => ({
-            id: c.id,
-            title: c.title,
-            updatedAt: c.updatedAt,
-            preview: c.preview,
-          })
-        )
+      const serverItems = (data.conversations || []).map(
+        (c: ConvSummary) => ({
+          id: c.id,
+          title: c.title,
+          updatedAt: c.updatedAt,
+          preview: c.preview,
+        })
       );
+      setHistory(mergeCahierHistory(serverItems, summariesFromLocal(store)));
       return true;
     } catch {
       return false;
     }
-  }, [fetch]);
+  }, [fetch, store]);
 
   const refreshServerDecks = useCallback(async (): Promise<boolean> => {
     try {
@@ -323,17 +335,26 @@ export function CahierPractice() {
             credentials: "include",
           });
           const data = await res.json();
-          const items: ConvSummary[] = data.conversations || [];
-          if (items[0]) {
-            const detailRes = await fetch(`/api/conversations/${items[0].id}`, {
-              credentials: "include",
-            });
-            const detail = await detailRes.json();
-            if (cancelled) return;
-            const conv = detail.conversation;
-            if (conv?.id && !userActed.current) {
-              setConversationId(conv.id);
-              const restored: CahierMessage[] = (conv.messages || [])
+          const items = mergeCahierHistory(
+            data.conversations || [],
+            summariesFromLocal(store)
+          );
+          const latest = items.find((item) => item.preview) || items[0];
+          if (latest) {
+            const local = getLocalCahierChat(latest.id);
+            if (latest.id.startsWith("local-") && local && !userActed.current) {
+              setConversationId(local.id);
+              const next = local.messages.length ? local.messages : [GREETING];
+              setMessages(next);
+              void refreshAssist(next);
+            } else {
+              const detailRes = await fetch(`/api/conversations/${latest.id}`, {
+                credentials: "include",
+              });
+              const detail = await detailRes.json();
+              if (cancelled) return;
+              const conv = detail.conversation;
+              const restored: CahierMessage[] = (conv?.messages || [])
                 .filter(
                   (m: { role: string }) =>
                     m.role === "user" || m.role === "assistant"
@@ -350,8 +371,15 @@ export function CahierPractice() {
                     intent: m.meta?.intent || undefined,
                   })
                 );
+              const localNewer =
+                local && local.messages.length > restored.length ? local.messages : null;
               if (!userActed.current) {
-                const next = restored.length ? restored : [GREETING];
+                setConversationId(latest.id);
+                const next = localNewer?.length
+                  ? localNewer
+                  : restored.length
+                    ? restored
+                    : [GREETING];
                 setMessages(next);
                 void refreshAssist(next);
               }

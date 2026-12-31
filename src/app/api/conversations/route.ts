@@ -19,7 +19,10 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const kindParam = url.searchParams.get("kind");
   const kind =
-    kindParam === "chat" || kindParam === "writing" || kindParam === "cahier"
+    kindParam === "chat" ||
+    kindParam === "writing" ||
+    kindParam === "cahier" ||
+    kindParam === "grammar"
       ? (kindParam as ConversationKind)
       : undefined;
 
@@ -43,7 +46,7 @@ export async function GET(request: Request) {
 }
 
 const createSchema = z.object({
-  kind: z.enum(["chat", "writing", "cahier"]),
+  kind: z.enum(["chat", "writing", "cahier", "grammar"]),
   title: z.string().min(1).max(120).optional(),
 });
 

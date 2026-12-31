@@ -1,6 +1,6 @@
 import { sql } from "@/lib/db";
 
-export type ConversationKind = "chat" | "writing" | "cahier";
+export type ConversationKind = "chat" | "writing" | "cahier" | "grammar";
 
 export type ConversationSummary = {
   id: string;
@@ -68,6 +68,7 @@ function titleFromMessages(
   if (!firstUser) {
     if (kind === "writing") return "Writing practice";
     if (kind === "cahier") return ownerId.endsWith("#lang=ja") ? "New notebook chat" : "New cahier chat";
+    if (kind === "grammar") return "Ask Lune";
     return "New chat";
   }
   const oneLine = firstUser.replace(/\s+/g, " ").slice(0, 48);
@@ -176,7 +177,9 @@ export async function createConversation(
       ? "Writing practice"
       : kind === "cahier"
         ? ownerId.endsWith("#lang=ja") ? "New notebook chat" : "New cahier chat"
-        : "New chat");
+        : kind === "grammar"
+          ? "Ask Lune"
+          : "New chat");
   await sql(
     `insert into conversations (id, owner_id, kind, title)
      values ($1, $2, $3, $4)`,
@@ -284,7 +287,8 @@ export async function appendMessages(
     existing[0].title === "New chat" ||
     existing[0].title === "Writing practice" ||
     existing[0].title === "New cahier chat" ||
-    existing[0].title === "New notebook chat"
+    existing[0].title === "New notebook chat" ||
+    existing[0].title === "Ask Lune"
   ) {
     const title = titleFromMessages(
       existing[0].kind as ConversationKind,
