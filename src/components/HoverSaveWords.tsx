@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
 import { HearFrench } from "@/components/HearFrench";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 import { normalizeSay } from "@/lib/fr-gloss";
+import { rememberFlashCards } from "@/lib/flash-cards-local";
 import { useLanguage } from "@/components/LanguageProvider";
 import { JaRuby, useFurigana, useJaTokens } from "@/components/JapaneseText";
 import { DEFAULT_LANG, langKey, langMeta, quoteIn, withLang, type Lang } from "@/lib/language";
@@ -383,10 +385,38 @@ export function HoverSaveWords({
       if (busy) return;
       setBusy(true);
       setFlash(null);
-      const meaning = isJa
+      let meaning = isJa
         ? en === JA_UNKNOWN ? "" : en
         : en && en !== "…" ? en : infoOf(word).en;
-      const pron = isJa ? ipa : ipa || infoOf(word).ipa;
+      let pron = isJa ? ipa : ipa || infoOf(word).ipa;
+      if (!isJa && (!meaning || meaning === "…" || !pron)) {
+        try {
+          const map = await fetchWordInfo([word], text);
+          const info = map[word];
+          if (info) {
+            setInfos((prev) => ({ ...prev, ...map }));
+            if (info.en && info.en !== "…") meaning = info.en;
+            if (info.ipa) pron = info.ipa;
+          }
+        } catch {
+          // keep whatever the popup already has
+        }
+      }
+      const studyMeaning =
+        meaning && meaning !== "…" ? meaning : "English meaning";
+      try {
+        await rememberFlashCards([
+          {
+            front: word,
+            meaning: studyMeaning,
+            pronunciation: pron || "",
+            source: "hover",
+          },
+        ], lang);
+      } catch {
+        // Device study still works if remember throws unexpectedly
+      }
+
       try {
         const res = await fetch(withLang("/api/anki/add-notes", lang), {
           method: "POST",
@@ -416,27 +446,34 @@ export function HoverSaveWords({
           }),
         });
         const data = await res.json();
+        const studyNote = `Saved ${quoteIn(word, lang)} for flash cards in Lune.`;
         if (!res.ok) {
-          const msg = data.needsConnect
-            ? "Connect AnkiWeb on the Anki page first."
+          const ankiMsg = data.needsConnect
+            ? "Connect AnkiWeb on the Anki page to also add it there."
             : data.error || "Could not save to Anki";
-          onError?.(msg);
-          setFlash(msg);
+          const msg = `${studyNote} ${ankiMsg}`;
+          if (onError) onError(msg);
+          else if (onSaved) onSaved(word, msg);
+          else setFlash(msg);
+          setActive(null);
           return;
         }
         const msg =
           data.message ||
           `Saved ${quoteIn(word, lang)}${meaning && meaning !== "…" ? ` → ${meaning}` : ""}${pron ? ` ${pron}` : ""}`;
-        onSaved?.(word, msg);
-        setFlash(msg);
+        const combined = `${msg} Ready to study in Lune.`;
+        onSaved?.(word, combined);
+        if (!onSaved) setFlash(combined);
         setActive(null);
       } catch {
-        const msg = "Could not reach Anki upload.";
-        onError?.(msg);
-        setFlash(msg);
+        const msg = `Saved ${quoteIn(word, lang)} for flash cards in Lune. Could not reach Anki upload.`;
+        if (onError) onError(msg);
+        else if (onSaved) onSaved(word, msg);
+        else setFlash(msg);
+        setActive(null);
       } finally {
         setBusy(false);
-        setTimeout(() => setFlash(null), 3500);
+        setTimeout(() => setFlash(null), 4500);
       }
     },
     [active, busy, infoOf, isJa, lang, onError, onSaved, text]
@@ -523,7 +560,7 @@ export function HoverSaveWords({
               e.stopPropagation();
               void openWord(t.value, e.currentTarget);
             }}
-            aria-label={`${t.value}${infoOf(t.value).en ? `: ${infoOf(t.value).en}` : ""}${infoOf(t.value).ipa ? ` (${infoOf(t.value).ipa})` : ""}. Meaning, hear pronunciation, save to Anki`}
+            aria-label={`${t.value}${infoOf(t.value).en ? `: ${infoOf(t.value).en}` : ""}${infoOf(t.value).ipa ? ` (${infoOf(t.value).ipa})` : ""}. Meaning, hear pronunciation, save to Anki and flash cards`}
           >
             <span
               className={`leading-tight ${
@@ -564,7 +601,7 @@ export function HoverSaveWords({
           <div
             ref={cardRef}
             role="dialog"
-            aria-label={`Save ${active.word} to Anki`}
+            aria-label={`Save ${active.word} to Anki and flash cards`}
             className="pointer-events-auto fixed z-[400] max-w-[min(20rem,calc(100vw-1.5rem))] rounded-xl border border-[var(--line)] bg-ink px-3 py-2 shadow-glow"
             style={{
               left: coords?.left ?? 0,
@@ -632,13 +669,25 @@ export function HoverSaveWords({
             >
               {busy ? "Saving…" : "Save to Anki"}
             </button>
+            <p className="mt-1.5 text-center text-[10px] leading-snug text-mist/55">
+              Also kept as a flash card in Lune.
+            </p>
           </div>,
           document.body
         )}
 
       {flash && (
-        <span className="mt-2 block text-xs text-mist/80" role="status">
-          {flash}
+        <span
+          className="mt-2 block max-w-full break-words text-xs font-normal text-mist/80"
+          role="status"
+        >
+          {flash}{" "}
+          <Link
+            href="/cards"
+            className="font-semibold text-citrus underline-offset-2 hover:underline"
+          >
+            Study cards
+          </Link>
         </span>
       )}
     </span>

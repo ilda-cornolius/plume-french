@@ -1,6 +1,6 @@
 /* Lune PWA service worker — offline shell cache */
-const CACHE = "plume-shell-v3-27";
-const PRECACHE = ["/", "/chat", "/notes", "/decks", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE = "plume-shell-v4";
+const PRECACHE = ["/", "/chat", "/notes", "/cards", "/decks", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

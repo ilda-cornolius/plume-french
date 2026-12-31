@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useLanguage } from "@/components/LanguageProvider";
 import { KanaTypingToggle, useKanaInput } from "@/components/JapaneseText";
 import { isImeComposing, langMeta } from "@/lib/language";
@@ -23,6 +24,7 @@ import { GrammarChatPopup } from "@/components/GrammarChatPopup";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
 import { HearFrench } from "@/components/HearFrench";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
+import { rememberFlashCards } from "@/lib/flash-cards-local";
 
 type Issue = {
   type: string;
@@ -271,40 +273,57 @@ export function WritingPractice() {
     if (!result) return;
     setSavingAnki(true);
     setAnkiMsg(null);
+    const cards = [
+      {
+        front: result.corrected,
+        back: isJa ? jaBack(result.corrected, result.intent) : result.intent || "Phrase apprise dans Lune",
+        tags: [...langMeta(lang).ankiTags, "phrase"],
+      },
+      ...result.issues
+        .filter((i) =>
+          ["vocabulary", "gender", "spelling"].includes(i.type)
+        )
+        .map((i) => ({
+          front: i.suggestion || i.original,
+          back: isJa ? jaBack(i.suggestion || i.original, i.explanation) : i.explanation,
+          tags: [...langMeta(lang).ankiTags, i.type],
+        })),
+    ];
     try {
-      const cards = [
-        {
-          front: result.corrected,
-          back: isJa ? jaBack(result.corrected, result.intent) : result.intent || "Phrase apprise dans Lune",
-          tags: [...langMeta(lang).ankiTags, "phrase"],
-        },
-        ...result.issues
-          .filter((i) =>
-            ["vocabulary", "gender", "spelling"].includes(i.type)
-          )
-          .map((i) => ({
-            front: i.suggestion || i.original,
-            back: isJa ? jaBack(i.suggestion || i.original, i.explanation) : i.explanation,
-            tags: [...langMeta(lang).ankiTags, i.type],
-          })),
-      ];
+      await rememberFlashCards(
+        cards.map((c) => ({
+          front: c.front,
+          meaning: c.back,
+          pronunciation: "",
+          source: "writing",
+        })),
+        lang
+      );
+    } catch {
+      // Device copy is best-effort; still try Anki
+    }
+    try {
       const res = await fetch("/api/anki/add-notes", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cards, deckName: readAnkiSaveDeck(lang) }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setAnkiMsg(
-          data.needsConnect
-            ? "Connect AnkiWeb on the Anki page first, then save again."
-            : data.error || "Upload failed"
-        );
+        const ankiBit = data.needsConnect
+          ? "Connect AnkiWeb on the Anki page to also upload."
+          : data.error || "Upload failed";
+        setAnkiMsg(`Saved to flash cards in Lune. ${ankiBit}`);
         return;
       }
-      setAnkiMsg(data.message || `Saved ${data.added} card(s) to AnkiWeb.`);
+      setAnkiMsg(
+        `${data.message || `Saved ${data.added} card(s) to AnkiWeb.`} Ready to study in Lune.`
+      );
     } catch {
-      setAnkiMsg("Could not reach Anki upload endpoint.");
+      setAnkiMsg(
+        "Saved to flash cards in Lune. Could not reach Anki upload endpoint."
+      );
     } finally {
       setSavingAnki(false);
     }
@@ -325,7 +344,7 @@ export function WritingPractice() {
   return (
     <section
       id="practice"
-      className="mx-auto w-full max-w-6xl scroll-mt-4 px-3 pb-[max(5rem,env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-4 lg:px-8"
+      className="mx-auto w-full min-w-0 max-w-6xl scroll-mt-4 px-3 pb-[max(5rem,env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pt-4 lg:px-8"
     >
       <div className="mb-5 max-w-2xl animate-rise">
         <h2 className="brand-display text-2xl font-extrabold text-paper sm:text-3xl">
@@ -333,7 +352,14 @@ export function WritingPractice() {
         </h2>
         <p className="mt-2 text-base leading-relaxed text-mist sm:text-lg">
           {isJa ? "Type Japanese, romaji, English or a mix." : "Type mixed French and English."} Sessions save for{" "}
-          <span className="text-paper">{ownerLabel}</span>. {isJa ? "Tap a word for meaning and reading." : "Tap a word to hear it, see the meaning, and save."}
+          <span className="text-paper">{ownerLabel}</span>. {isJa ? "Tap a word for meaning and reading." : "Tap a word to hear it, see the meaning, and save."} Saved words become{" "}
+          <Link
+            href="/cards"
+            className="text-citrus underline-offset-2 hover:underline"
+          >
+            flash cards
+          </Link>
+          .
         </p>
       </div>
 
@@ -373,8 +399,8 @@ export function WritingPractice() {
           </ul>
         </aside>
 
-        <div className="min-w-0">
-          <div className="panel-interactive animate-rise-delay rounded-2xl p-4 shadow-glow sm:p-6">
+        <div className="min-w-0 max-w-full">
+          <div className="panel-interactive animate-rise-delay min-w-0 max-w-full rounded-2xl p-4 shadow-glow sm:p-6">
             <GlossToolbar
               className="mb-4 border-b border-[var(--line)] pb-3"
               glossOn={glossOn}
@@ -466,11 +492,11 @@ export function WritingPractice() {
                 </p>
               )}
 
-              <div className="panel-interactive rounded-2xl p-5 sm:p-6">
+              <div className="panel-interactive min-w-0 max-w-full overflow-x-clip rounded-2xl p-5 sm:p-6">
                 <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-mist">
                   {langMeta(lang).name}
                 </p>
-                <p className={isJa ? "mt-2 break-words text-2xl font-bold text-citrus sm:text-3xl" : "brand-display mt-2 break-words text-3xl font-bold text-citrus sm:text-4xl"}>
+                <div className={isJa ? "mt-2 min-w-0 max-w-full break-words text-2xl font-bold text-citrus sm:text-3xl" : "brand-display mt-2 min-w-0 max-w-full break-words text-3xl font-bold text-citrus sm:text-4xl"}>
                   <HoverSaveWords
                     text={result.corrected}
                     glossEnabled={glossOn}
@@ -478,7 +504,7 @@ export function WritingPractice() {
                     onSaved={(_w, msg) => setAnkiMsg(msg)}
                     onError={(msg) => setAnkiMsg(msg)}
                   />
-                </p>
+                </div>
                 {result.corrected.trim() !== result.original.trim() && (
                   <p className="mt-3 text-sm text-mist/70">
                     From:{" "}
@@ -503,8 +529,14 @@ export function WritingPractice() {
                 </div>
                 <AnkiSaveDeckPicker className="mt-3" />
                 {ankiMsg && (
-                  <p className="mt-3 text-sm text-mist" role="status">
-                    {ankiMsg}
+                  <p className="mt-3 max-w-full break-words text-sm text-mist" role="status">
+                    {ankiMsg}{" "}
+                    <Link
+                      href="/cards"
+                      className="font-semibold text-citrus underline-offset-2 hover:underline"
+                    >
+                      Study cards
+                    </Link>
                   </p>
                 )}
               </div>
