@@ -1,5 +1,9 @@
 "use client";
 
+import { JaText } from "@/components/JapaneseText";
+import { useLanguage } from "@/components/LanguageProvider";
+import { isImeComposing } from "@/lib/language";
+import { fetcherFor } from "@/lib/lang-fetch";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 type Msg = { role: "user" | "assistant"; content: string };
@@ -21,7 +25,8 @@ type Props = {
 function notesPrompt(
   notes: GrammarNote[],
   original: string,
-  corrected: string
+  corrected: string,
+  isJa = false
 ): string {
   const lines = notes.map((note, i) => {
     const pair =
@@ -31,13 +36,15 @@ function notesPrompt(
     return `${i + 1}. ${pair}${note.explanation ? ` — ${note.explanation}` : ""}`;
   });
   return [
-    "Please explain these grammar notes from my French rewrite.",
+    `Please explain these grammar notes from my ${isJa ? "Japanese" : "French"} rewrite.`,
     original ? `I wrote: ${original}` : "",
     corrected ? `The rewrite is: ${corrected}` : "",
     "",
     ...lines,
     "",
-    "Teach me the rule in simple French with a short English gloss, then ask me one practice question.",
+    isJa
+      ? "Teach me the rule in simple English with Japanese examples, then ask me one practice question."
+      : "Teach me the rule in simple French with a short English gloss, then ask me one practice question.",
   ]
     .filter((line, i, arr) => line !== "" || arr[i - 1] !== "")
     .join("\n");
@@ -50,6 +57,9 @@ export function GrammarChatPopup({
   corrected,
   onClose,
 }: Props) {
+  const lang = useLanguage();
+  const isJa = lang === "ja";
+  const fetch = fetcherFor(lang);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +75,7 @@ export function GrammarChatPopup({
       .join("\n")}`;
     if (sentKey.current === key && messages.length) return;
     sentKey.current = key;
-    const prompt = notesPrompt(notes, original, corrected);
+    const prompt = isJa ? notesPrompt(notes, original, corrected, true).slice(0, 4000) : notesPrompt(notes, original, corrected);
     const first: Msg[] = [{ role: "user", content: prompt }];
     setMessages(first);
     setError(null);
@@ -88,7 +98,7 @@ export function GrammarChatPopup({
           { role: "assistant", content: String(data.reply || "…") },
         ]);
       } catch {
-        setError("Could not reach Plume. Try again in a moment.");
+        setError("Could not reach Lune. Try again in a moment.");
         setMessages(first);
       }
     });
@@ -104,7 +114,7 @@ export function GrammarChatPopup({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !isImeComposing(e)) onClose();
     };
     window.addEventListener("keydown", onKey);
     const t = window.setTimeout(() => inputRef.current?.focus(), 50);
@@ -142,7 +152,7 @@ export function GrammarChatPopup({
           { role: "assistant", content: String(data.reply || "…") },
         ]);
       } catch {
-        setError("Could not reach Plume. Try again in a moment.");
+        setError("Could not reach Lune. Try again in a moment.");
       }
     });
   }
@@ -166,7 +176,7 @@ export function GrammarChatPopup({
               id="grammar-chat-title"
               className="brand-display text-lg font-bold text-paper"
             >
-              Ask Plume
+              {isJa ? "Ask Lune about Japanese" : "Ask Lune"}
             </p>
             <p className="text-xs text-mist">
               Grammar notes from this rewrite, on this page.
@@ -195,11 +205,11 @@ export function GrammarChatPopup({
                     : "border border-[var(--line)] bg-ink/50 text-paper"
                 }`}
               >
-                {m.content}
+                {isJa && m.role === "assistant" ? <JaText text={m.content} /> : m.content}
               </div>
             </div>
           ))}
-          {pending && <p className="text-xs text-mist/60">Plume écrit…</p>}
+          {pending && <p className="text-xs text-mist/60">{isJa ? "Lune is writing…" : "Lune écrit…"}</p>}
           {error && (
             <p className="text-sm text-ember" role="alert">
               {error}
@@ -221,12 +231,12 @@ export function GrammarChatPopup({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !isImeComposing(e)) {
                 e.preventDefault();
                 send();
               }
             }}
-            placeholder="Ask about this grammar…"
+            placeholder={isJa ? "Ask in English or answer in Japanese / romaji…" : "Ask about this grammar…"}
             className="min-h-[3rem] w-full flex-1 resize-none rounded-2xl border border-[var(--line)] bg-[#f4fafb] px-3 py-2 text-base text-black outline-none placeholder:text-black/40 focus:border-citrus/50"
           />
           <button

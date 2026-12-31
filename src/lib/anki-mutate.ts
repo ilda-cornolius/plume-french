@@ -58,7 +58,25 @@ type ModelMap = Record<
   }
 >;
 
-const DEFAULT_DECK = "Plume · Appris";
+const DEFAULT_DECK = "Lune · Appris";
+/** Name of the default deck before the app was renamed from Plume to Lune. */
+const LEGACY_DECK = "Plume · Appris";
+const FRENCH_DEFAULTS = [DEFAULT_DECK, LEGACY_DECK].map((d) => d.toLowerCase());
+
+/** Reuse whichever default deck the collection already has, so cards stay together. */
+function existingDefaultDeck(db: Database, schema18: boolean, deckName: string): string {
+  if (!FRENCH_DEFAULTS.includes(deckName.toLowerCase())) return deckName;
+  let names: string[];
+  if (schema18) {
+    names = (db.exec("SELECT name FROM decks")[0]?.values || []).map((r) => String(r[0] || ""));
+  } else {
+    const raw = String(db.exec("SELECT decks FROM col LIMIT 1")[0]?.values?.[0]?.[0] ?? "{}");
+    names = Object.values(JSON.parse(raw.trim() || "{}") as DeckMap).map((d) => String(d.name || ""));
+  }
+  const find = (n: string) => names.find((x) => x.toLowerCase() === n.toLowerCase());
+  if (find(deckName)) return deckName;
+  return find(LEGACY_DECK) || find(DEFAULT_DECK) || deckName;
+}
 
 /** Empty-ish protobuf blobs copied from Anki schema-18 Default deck. */
 const SCHEMA18_DECK_COMMON = new Uint8Array(Buffer.from("08011001", "hex"));
@@ -202,7 +220,7 @@ function resolveOrCreateDeckSchema11(
     decks[String(deckId)] = {
       id: deckId,
       name: deckName,
-      desc: "Cards learned in Plume writing practice",
+      desc: "Cards learned in Lune writing practice",
       conf: 1,
       dyn: 0,
       collapsed: false,
@@ -260,7 +278,8 @@ function resolveOrCreateDeckSchema18(db: Database, deckName: string): number {
 export async function addCardsToCollection(
   dbBytes: Uint8Array,
   cards: LearnableCard[],
-  deckName = DEFAULT_DECK
+  deckName = DEFAULT_DECK,
+  baseTags: string[] = ["lune", "appris"]
 ): Promise<{ bytes: Uint8Array; added: number; deckName: string; deckId: number }> {
   if (!cards.length) {
     return {
@@ -291,6 +310,7 @@ export async function addCardsToCollection(
       ? resolveModelSchema18(db)
       : resolveModelSchema11(db);
 
+    deckName = existingDefaultDeck(db, schema18, deckName);
     const deckId = schema18
       ? resolveOrCreateDeckSchema18(db, deckName)
       : resolveOrCreateDeckSchema11(db, deckName);
@@ -309,8 +329,9 @@ export async function addCardsToCollection(
       const flds = fields.join("\x1f");
       const sfld = front;
       const nid = Date.now() + added;
-      const tags = ["plume", "appris", ...(card.tags || [])]
+      const tags = [...baseTags, ...(card.tags || [])]
         .map((x) => x.replace(/\s+/g, "_"))
+        .filter((x, i, all) => all.indexOf(x) === i)
         .join(" ");
 
       db.run(
@@ -381,7 +402,7 @@ export function cardsFromRewrite(input: {
   if (input.corrected) {
     push(
       input.corrected,
-      input.intent || "Phrase apprise dans Plume",
+      input.intent || "Phrase apprise dans Lune",
       ["phrase"]
     );
   }

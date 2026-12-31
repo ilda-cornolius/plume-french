@@ -1,13 +1,38 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
 import { HearFrench } from "@/components/HearFrench";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 import { normalizeSay } from "@/lib/fr-gloss";
+import { useLanguage } from "@/components/LanguageProvider";
+import { JaRuby, useFurigana, useJaTokens } from "@/components/JapaneseText";
+import { DEFAULT_LANG, langKey, langMeta, quoteIn, withLang, type Lang } from "@/lib/language";
+import { refinedTokens } from "@/lib/ja/client-gloss";
+import type { JaToken } from "@/lib/ja/tokenizer";
 
 type WordInfo = { en: string; ipa: string };
+
+/** Keep closing punctuation on the same line and baseline as the word before it. */
+function attachPunctuation(tokens: JaToken[]): (JaToken & { tail?: string })[] {
+  const out: (JaToken & { tail?: string })[] = tokens.map((t) => ({ ...t }));
+  out.forEach((t, i) => {
+    const prev = out[i - 1];
+    const m = t.kind === "other" && prev?.kind === "word" ? t.text.match(/^[。、．，？！?!.,」』）)…・]+/) : null;
+    if (!m) return;
+    prev.tail = m[0];
+    t.text = t.text.slice(m[0].length);
+  });
+  return out;
+}
+
+const JA_UNKNOWN = "Not in the built-in dictionary";
+
+const jaInfo = (t?: JaToken): WordInfo => ({
+  en: t?.en || "",
+  ipa: [t?.kana && t.kana !== t.text ? t.kana : "", t?.romaji].filter(Boolean).join(" · "),
+});
 
 type Props = {
   text: string;
@@ -164,6 +189,12 @@ export function HoverSaveWords({
   onSaved,
   onError,
 }: Props) {
+  const lang = useLanguage();
+  const isJa = lang === "ja";
+  const jaTokens = useJaTokens(text, isJa);
+  const [furiganaOn] = useFurigana();
+  const jaCells = useMemo(() => attachPunctuation(jaTokens), [jaTokens]);
+  const showRuby = isJa && furiganaOn;
   const glossClass =
     tone === "on-light" ? "text-ink/65" : "text-mist/80";
   const sayClass =
@@ -174,6 +205,7 @@ export function HoverSaveWords({
     word: string;
     en: string;
     ipa: string;
+    lemma?: string;
   } | null>(null);
   const [coords, setCoords] = useState<{ left: number; top: number } | null>(
     null
@@ -186,7 +218,7 @@ export function HoverSaveWords({
   const anchorEl = useRef<HTMLElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
 
-  const tokens = tokenizeForHover(text);
+  const tokens = isJa ? [] : tokenizeForHover(text);
   const words = tokens
     .filter((t): t is { type: "word"; value: string } => t.type === "word")
     .map((t) => t.value)
@@ -327,24 +359,50 @@ export function HoverSaveWords({
     }
   };
 
+  const openJaWord = async (t: JaToken, index: number, el: HTMLElement) => {
+    clearHide();
+    anchorEl.current = el;
+    const show = (tok: JaToken) => {
+      const info = jaInfo(tok);
+      return { word: tok.text, en: info.en || JA_UNKNOWN, ipa: info.ipa, lemma: tok.lemma };
+    };
+    setActive(show(t));
+    repositionCard();
+    if (t.en) return;
+    const start = jaTokens.slice(0, index).reduce((n, x) => n + x.text.length, 0);
+    let offset = 0;
+    const hit = (await refinedTokens(text)).find((x) => {
+      offset += x.text.length;
+      return offset > start && x.kind === "word" && x.en;
+    });
+    if (hit) setActive((cur) => (cur && (cur.word === t.text || cur.word === hit.text) ? show(hit) : cur));
+  };
+
   const saveWord = useCallback(
     async (word: string, en: string, ipa: string) => {
       if (busy) return;
       setBusy(true);
       setFlash(null);
-      const meaning = en && en !== "…" ? en : infoOf(word).en;
-      const pron = ipa || infoOf(word).ipa;
+      const meaning = isJa
+        ? en === JA_UNKNOWN ? "" : en
+        : en && en !== "…" ? en : infoOf(word).en;
+      const pron = isJa ? ipa : ipa || infoOf(word).ipa;
       try {
-        const res = await fetch("/api/anki/add-notes", {
+        const res = await fetch(withLang("/api/anki/add-notes", lang), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({
-            deckName: readAnkiSaveDeck(),
+            deckName: readAnkiSaveDeck(lang),
             cards: [
               {
                 front: word,
-                back: [
+                back: isJa ? [
+                  meaning || "English meaning",
+                  pron,
+                  active?.lemma && active.lemma !== word ? `Dictionary form: ${active.lemma}` : "",
+                  `Context: ${quoteIn(text.slice(0, 200), lang)}`,
+                ].filter(Boolean).join("\n") : [
                   meaning && meaning !== "…" ? meaning : "English meaning",
                   pron ? `Pronunciation: ${pron}` : "",
                   "",
@@ -352,7 +410,7 @@ export function HoverSaveWords({
                 ]
                   .filter(Boolean)
                   .join("\n"),
-                tags: ["plume", "chat", "hover", "gloss", "ipa"],
+                tags: isJa ? [...langMeta(lang).ankiTags, "hover", "word"] : ["lune", "chat", "hover", "gloss", "ipa"],
               },
             ],
           }),
@@ -368,7 +426,7 @@ export function HoverSaveWords({
         }
         const msg =
           data.message ||
-          `Saved « ${word} »${meaning && meaning !== "…" ? ` → ${meaning}` : ""}${pron ? ` ${pron}` : ""}`;
+          `Saved ${quoteIn(word, lang)}${meaning && meaning !== "…" ? ` → ${meaning}` : ""}${pron ? ` ${pron}` : ""}`;
         onSaved?.(word, msg);
         setFlash(msg);
         setActive(null);
@@ -381,11 +439,68 @@ export function HoverSaveWords({
         setTimeout(() => setFlash(null), 3500);
       }
     },
-    [busy, infoOf, onError, onSaved, text]
+    [active, busy, infoOf, isJa, lang, onError, onSaved, text]
   );
 
   return (
-    <span className={className}>
+    <span className={className} lang={isJa ? "ja" : undefined} data-ja-words={isJa ? "" : undefined}>
+      {jaCells.map((t, i) =>
+        t.kind === "word" ? (
+          <button
+            key={`${i}-${t.text}`}
+            type="button"
+            tabIndex={-1}
+            className={`inline-flex min-h-9 flex-col items-center justify-end rounded-sm align-bottom transition touch-manipulation ${hoverBg} focus:outline-none focus-visible:ring-1 focus-visible:ring-citrus/50 ${
+              glossEnabled || pronunciationEnabled ? "mx-0.5 px-0.5 py-0.5" : "px-px"
+            }`}
+            onMouseEnter={(e) => {
+              if (window.matchMedia("(hover: hover)").matches) {
+                void openJaWord(t, i, e.currentTarget);
+              }
+            }}
+            onMouseLeave={() => {
+              if (window.matchMedia("(hover: hover)").matches) scheduleHide();
+            }}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              void openJaWord(t, i, e.currentTarget);
+            }}
+            aria-label={`${t.text}${t.romaji ? ` (${t.romaji})` : ""}${t.en ? `: ${t.en}` : ""}. Meaning, reading, save to Anki`}
+          >
+            <span
+              className={`leading-snug ${showRuby ? "pt-[0.7em]" : ""} ${
+                glossEnabled || pronunciationEnabled || t.cls === "f"
+                  ? ""
+                  : `underline decoration-dotted underline-offset-4 ${tone === "on-light" ? "decoration-ink/40" : "decoration-citrus/50"}`
+              }`}
+            >
+              {showRuby ? <JaRuby word={t.text} kana={t.kana} /> : t.text}
+              {t.tail}
+            </span>
+            {pronunciationEnabled && (
+              <span lang="en" className={`max-w-[9rem] truncate text-center text-[11px] font-normal leading-tight ${tone === "on-light" ? "text-ink/70" : "text-citrus/70"}`}>
+                {t.romaji || "\u00a0"}
+              </span>
+            )}
+            {glossEnabled && (
+              <span lang="en" className={`mt-0.5 max-w-[8.5rem] truncate text-center text-[11px] font-normal leading-tight ${glossClass} ${t.cls === "f" ? "opacity-75" : ""}`}>
+                {t.en || "·"}
+              </span>
+            )}
+          </button>
+        ) : (glossEnabled || pronunciationEnabled) && !t.text.includes("\n") ? (
+          jaCells[i].text && (
+            <span key={`${i}-o`} className="inline-flex flex-col whitespace-pre py-0.5 align-bottom">
+              <span className="leading-snug">{jaCells[i].text}</span>
+              {pronunciationEnabled && <span aria-hidden className="text-[11px] leading-tight">{"\u00a0"}</span>}
+              {glossEnabled && <span aria-hidden className="mt-0.5 text-[11px] leading-tight">{"\u00a0"}</span>}
+            </span>
+          )
+        ) : (
+          <span key={`${i}-o`} className="whitespace-pre-line">{t.text}</span>
+        )
+      )}
       {tokens.map((t, i) =>
         t.type === "word" && isSaveableWord(t.value) ? (
           <button
@@ -462,7 +577,7 @@ export function HoverSaveWords({
             onPointerDown={(e) => e.stopPropagation()}
           >
             <div className="relative mb-0.5 flex items-start justify-center">
-              <p className="text-center text-sm font-semibold text-paper">
+              <p lang={isJa ? "ja" : undefined} className={`text-center font-semibold text-paper ${isJa ? "px-6 text-xl" : "text-sm"}`}>
                 {active.word}
               </p>
               <button
@@ -488,14 +603,19 @@ export function HoverSaveWords({
                   : infoOf(active.word).en || "…"}
               </p>
               <p className="pt-1 text-[10px] font-semibold uppercase tracking-wide text-mist/50">
-                Pronunciation
+                {isJa ? "Reading" : "Pronunciation"}
               </p>
-              <p className="text-[11px] italic text-citrus/90">
+              <p className={isJa ? "text-xs text-citrus/90" : "text-[11px] italic text-citrus/90"}>
                 {active.ipa || infoOf(active.word).ipa || "…"}
               </p>
-              <div className="flex justify-center pt-2">
+              {!isJa && (<div className="flex justify-center pt-2">
                 <HearFrench text={active.word} label="Hear" compact />
-              </div>
+              </div>)}
+              {isJa && active.lemma && active.lemma !== active.word && active.en !== JA_UNKNOWN && (
+                <p className="pt-1 text-[11px] text-mist/70">
+                  Dictionary form: <span lang="ja" className="text-paper">{active.lemma}</span>
+                </p>
+              )}
             </div>
             <AnkiSaveDeckPicker compact className="mb-2 text-left" />
             <button
@@ -528,10 +648,10 @@ export function HoverSaveWords({
 export const GLOSS_TOGGLE_KEY = "plume_gloss_en";
 export const PRONUNCIATION_TOGGLE_KEY = "plume_pronunciation";
 
-export function readGlossEnabled(): boolean {
+export function readGlossEnabled(lang: Lang = DEFAULT_LANG): boolean {
   if (typeof window === "undefined") return true;
   try {
-    const v = localStorage.getItem(GLOSS_TOGGLE_KEY);
+    const v = localStorage.getItem(langKey(langKey(GLOSS_TOGGLE_KEY, lang), lang));
     if (v === null) return true;
     return v === "1" || v === "true";
   } catch {
@@ -539,18 +659,18 @@ export function readGlossEnabled(): boolean {
   }
 }
 
-export function writeGlossEnabled(on: boolean) {
+export function writeGlossEnabled(on: boolean, lang: Lang = DEFAULT_LANG) {
   try {
-    localStorage.setItem(GLOSS_TOGGLE_KEY, on ? "1" : "0");
+    localStorage.setItem(langKey(GLOSS_TOGGLE_KEY, lang), on ? "1" : "0");
   } catch {
     // ignore
   }
 }
 
-export function readPronunciationEnabled(): boolean {
+export function readPronunciationEnabled(lang: Lang = DEFAULT_LANG): boolean {
   if (typeof window === "undefined") return true;
   try {
-    const v = localStorage.getItem(PRONUNCIATION_TOGGLE_KEY);
+    const v = localStorage.getItem(langKey(langKey(PRONUNCIATION_TOGGLE_KEY, lang), lang));
     if (v === null) return true;
     return v === "1" || v === "true";
   } catch {
@@ -558,9 +678,9 @@ export function readPronunciationEnabled(): boolean {
   }
 }
 
-export function writePronunciationEnabled(on: boolean) {
+export function writePronunciationEnabled(on: boolean, lang: Lang = DEFAULT_LANG) {
   try {
-    localStorage.setItem(PRONUNCIATION_TOGGLE_KEY, on ? "1" : "0");
+    localStorage.setItem(langKey(PRONUNCIATION_TOGGLE_KEY, lang), on ? "1" : "0");
   } catch {
     // ignore
   }

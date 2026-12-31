@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { jsonWithOwner } from "@/lib/api-owner";
+import { jsonWithOwner, storageOwner } from "@/lib/api-owner";
 import {
   readJsonBodyCapped,
   requireConversationCaller,
@@ -34,7 +34,7 @@ export async function GET(request: Request, ctx: Ctx) {
   const { owner, newRateCookie } = gate;
   const { id } = await ctx.params;
   try {
-    const conversation = await getConversation(owner.ownerId, id);
+    const conversation = await getConversation(storageOwner(owner, request), id);
     if (!conversation) {
       return jsonWithOwner({ error: "Not found" }, owner, {
         status: 404,
@@ -101,7 +101,7 @@ export async function PUT(request: Request, ctx: Ctx) {
       });
     }
     const conversation = await replaceMessages(
-      owner.ownerId,
+      storageOwner(owner, request),
       id,
       parsed.data.messages.map((m) => ({
         role: m.role,
@@ -131,7 +131,7 @@ export async function DELETE(request: Request, ctx: Ctx) {
   const { owner, newRateCookie } = gate;
   const { id } = await ctx.params;
   try {
-    const ok = await deleteConversation(owner.ownerId, id);
+    const ok = await deleteConversation(storageOwner(owner, request), id);
     if (!ok) {
       return jsonWithOwner({ error: "Not found" }, owner, {
         status: 404,

@@ -1,5 +1,5 @@
 /**
- * Multi-provider chat completions for Plume.
+ * Multi-provider chat completions for Lune.
  * Preferred: GEMINI_API_KEY (Google AI Studio free tier).
  * Also supports GROQ_API_KEY and OPENAI_API_KEY as fallbacks.
  */

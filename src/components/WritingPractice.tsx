@@ -1,5 +1,13 @@
 "use client";
 
+import { useLanguage } from "@/components/LanguageProvider";
+import { KanaTypingToggle, useKanaInput } from "@/components/JapaneseText";
+import { isImeComposing, langMeta } from "@/lib/language";
+import { historyFetcherFor } from "@/lib/lang-fetch";
+import { JA_WRITING_EXAMPLES } from "@/lib/ja/content";
+import { localTokens } from "@/lib/ja/client-gloss";
+import { contentReading } from "@/lib/ja/tokenizer";
+import { cardBack } from "@/lib/ja/notebook";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { awardPracticeXp } from "@/lib/progress";
 import { notifyProgressUpdated } from "@/components/LevelBadge";
@@ -75,7 +83,27 @@ function engineLabel(result: RewriteResult): string {
   return `${name}${result.model ? ` (${result.model})` : ""}`;
 }
 
+function jaBack(front: string, meaning: string): string {
+  const reading = contentReading(localTokens(front));
+  return cardBack(meaning || "Sentence from Lune writing practice", reading?.kana, reading?.romaji);
+}
+
+/** The server accepts at most 2,048 characters of metadata per message. */
+function fitIssues(issues: Issue[], budget: number): Issue[] {
+  const out: Issue[] = [];
+  for (const i of issues) {
+    budget -= JSON.stringify(i).length + 1;
+    if (budget < 0) break;
+    out.push(i);
+  }
+  return out;
+}
+
 export function WritingPractice() {
+  const lang = useLanguage();
+  const isJa = lang === "ja";
+  const fetch = historyFetcherFor(lang);
+  const kana = useKanaInput(isJa);
   const [text, setText] = useState("");
   const [result, setResult] = useState<RewriteResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,9 +121,9 @@ export function WritingPractice() {
   const [grammarChatOpen, setGrammarChatOpen] = useState(false);
 
   useEffect(() => {
-    setGlossOn(readGlossEnabled());
-    setPronOn(readPronunciationEnabled());
-  }, []);
+    setGlossOn(readGlossEnabled(lang));
+    setPronOn(readPronunciationEnabled(lang));
+  }, [lang]);
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -116,7 +144,7 @@ export function WritingPractice() {
     } catch {
       // ignore
     }
-  }, []);
+  }, [fetch]);
 
   useEffect(() => {
     fetch("/api/correct")
@@ -127,7 +155,7 @@ export function WritingPractice() {
       })
       .catch(() => setAiReady(false));
     void refreshHistory();
-  }, [refreshHistory]);
+  }, [fetch, refreshHistory]);
 
   async function saveWritingSession(data: RewriteResult) {
     try {
@@ -156,7 +184,7 @@ export function WritingPractice() {
               content: data.corrected,
               meta: {
                 intent: data.intent,
-                issues: data.issues,
+                issues: isJa ? fitIssues(data.issues, 1900 - data.intent.length) : data.issues,
                 source: data.source,
                 model: data.model,
               },
@@ -203,7 +231,7 @@ export function WritingPractice() {
   }
 
   function runRewrite(value?: string) {
-    const payload = (value ?? text).trim();
+    const payload = (value ?? kana.finish(text)).trim();
     if (!payload) return;
     setError(null);
     setAnkiMsg(null);
@@ -222,13 +250,14 @@ export function WritingPractice() {
           setAiReady(data.aiConfigured);
         }
         const award = awardPracticeXp({
+          lang,
           issueCount: data.issues?.length || 0,
           hadChange: data.corrected.trim() !== data.original.trim(),
         });
         notifyProgressUpdated();
         setXpNote(
           award.leveledUp
-            ? `+${award.gained} XP · Level up! Now Nv ${award.state.level}`
+            ? `+${award.gained} XP · Level up! Now ${isJa ? "Lv" : "Nv"} ${award.state.level}`
             : `+${award.gained} XP`
         );
         void saveWritingSession(data);
@@ -246,8 +275,8 @@ export function WritingPractice() {
       const cards = [
         {
           front: result.corrected,
-          back: result.intent || "Phrase apprise dans Plume",
-          tags: ["plume", "phrase"],
+          back: isJa ? jaBack(result.corrected, result.intent) : result.intent || "Phrase apprise dans Lune",
+          tags: [...langMeta(lang).ankiTags, "phrase"],
         },
         ...result.issues
           .filter((i) =>
@@ -255,14 +284,14 @@ export function WritingPractice() {
           )
           .map((i) => ({
             front: i.suggestion || i.original,
-            back: i.explanation,
-            tags: ["plume", i.type],
+            back: isJa ? jaBack(i.suggestion || i.original, i.explanation) : i.explanation,
+            tags: [...langMeta(lang).ankiTags, i.type],
           })),
       ];
       const res = await fetch("/api/anki/add-notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cards, deckName: readAnkiSaveDeck() }),
+        body: JSON.stringify({ cards, deckName: readAnkiSaveDeck(lang) }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -300,12 +329,11 @@ export function WritingPractice() {
     >
       <div className="mb-5 max-w-2xl animate-rise">
         <h2 className="brand-display text-2xl font-extrabold text-paper sm:text-3xl">
-          Écrire
+          {isJa ? "書く · Write" : "Écrire"}
         </h2>
         <p className="mt-2 text-base leading-relaxed text-mist sm:text-lg">
-          Type mixed French and English. Sessions save for{" "}
-          <span className="text-paper">{ownerLabel}</span>. Tap a word to hear
-          it, see the meaning, and save.
+          {isJa ? "Type Japanese, romaji, English or a mix." : "Type mixed French and English."} Sessions save for{" "}
+          <span className="text-paper">{ownerLabel}</span>. {isJa ? "Tap a word for meaning and reading." : "Tap a word to hear it, see the meaning, and save."}
         </p>
       </div>
 
@@ -353,30 +381,32 @@ export function WritingPractice() {
               pronOn={pronOn}
               onGlossChange={(on) => {
                 setGlossOn(on);
-                writeGlossEnabled(on);
+                writeGlossEnabled(on, lang);
               }}
               onPronChange={(on) => {
                 setPronOn(on);
-                writePronunciationEnabled(on);
+                writePronunciationEnabled(on, lang);
               }}
             />
             <label htmlFor="french-input" className="sr-only">
-              Mixed French or English practice text
+              Mixed {langMeta(lang).name} or English practice text
             </label>
             <textarea
               id="french-input"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              lang={isJa ? "ja" : undefined}
+              onChange={(e) => setText(kana.convert(e))}
               onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isImeComposing(e)) {
                   e.preventDefault();
                   runRewrite();
                 }
               }}
-              placeholder="Écrivez librement… je want to le store"
+              placeholder={isJa ? "自由に書いてください… I want 寿司" : "Écrivez librement… je want to le store"}
               rows={5}
               className="w-full resize-y rounded-xl border border-[var(--line)] bg-[#f4fafb] px-4 py-4 text-xl leading-relaxed text-black outline-none transition placeholder:text-black/40 focus:border-citrus/50 focus:ring-2 focus:ring-citrus/20 sm:text-2xl"
             />
+            {isJa && <KanaTypingToggle className="mt-2" />}
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
                 type="button"
@@ -384,7 +414,7 @@ export function WritingPractice() {
                 disabled={pending || !text.trim()}
                 className="rounded-full bg-citrus px-7 py-3 text-base font-semibold text-ink transition hover:bg-citrus-dim disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {pending ? "Rewriting…" : "Rewrite in French"}
+                {pending ? "Rewriting…" : `Rewrite in ${langMeta(lang).name}`}
               </button>
               <span className="text-xs text-mist/60">⌘/Ctrl + Enter</span>
               {aiReady !== null && (
@@ -405,7 +435,7 @@ export function WritingPractice() {
               )}
             </div>
             <div className="mt-5 flex flex-wrap gap-2">
-              {EXAMPLES.map((ex) => (
+              {(isJa ? JA_WRITING_EXAMPLES : EXAMPLES).map((ex) => (
                 <button
                   key={ex}
                   type="button"
@@ -438,9 +468,9 @@ export function WritingPractice() {
 
               <div className="panel-interactive rounded-2xl p-5 sm:p-6">
                 <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-mist">
-                  French
+                  {langMeta(lang).name}
                 </p>
-                <p className="brand-display mt-2 break-words text-3xl font-bold text-citrus sm:text-4xl">
+                <p className={isJa ? "mt-2 break-words text-2xl font-bold text-citrus sm:text-3xl" : "brand-display mt-2 break-words text-3xl font-bold text-citrus sm:text-4xl"}>
                   <HoverSaveWords
                     text={result.corrected}
                     glossEnabled={glossOn}
@@ -458,10 +488,10 @@ export function WritingPractice() {
                   </p>
                 )}
                 <div className="mt-4 flex flex-wrap items-start gap-2">
-                  <HearFrench
+                  {!isJa && <HearFrench
                     text={result.corrected}
                     label="Hear sentence"
-                  />
+                  />}
                   <button
                     type="button"
                     onClick={saveToAnki}
@@ -539,7 +569,7 @@ export function WritingPractice() {
                       onClick={() => setGrammarChatOpen(true)}
                       className="min-h-11 w-full rounded-full border border-citrus/40 bg-citrus/10 px-4 py-2 text-sm font-semibold text-citrus hover:bg-citrus/20 sm:w-auto"
                     >
-                      Ask Plume about these notes
+                      Ask Lune about these notes
                     </button>
                   </div>
                   <ul className="space-y-3">
@@ -578,7 +608,7 @@ export function WritingPractice() {
               )}
 
               <p className="text-[11px] text-mist/45">
-                Engine: {engineLabel(result)}
+                Engine: {isJa && result.source === "local-ai" ? "built-in Japanese translator — sign in with Gemini configured for freer rewrites" : engineLabel(result)}
               </p>
             </div>
           )}
