@@ -1,33 +1,76 @@
 "use client";
+
 import { useState } from "react";
 import { readTransfer } from "@/lib/device-transfer";
 
+type Totals = { conversations: number; lessons: number; cards: number; decks: number; summaries: number; backups: number };
+type Report = Omit<Totals,"backups"> & { lang: "fr" | "ja"; conflicts: number; matched: number; mirrors: number; empty: number; backedUp: boolean; messages: number };
+const read = () => ({ fr: readTransfer("fr"), ja: readTransfer("ja") });
+const label = (lang: string) => lang === "fr" ? "French" : "Japanese";
+const describe = (r: Omit<Totals,"backups">) =>
+  `${r.conversations} conversations · ${r.lessons} vocabulary lessons · ${r.cards} flash cards · ${r.decks} decks · ${r.summaries} daily summaries`;
+
 export function Transfer({ email }: { email: string }) {
-  const [report, setReport] = useState("");
-  function scan() {
+  const [preview, setPreview] = useState("");
+  const [reports, setReports] = useState<Report[]>([]);
+  const [counts, setCounts] = useState<Record<string, Totals>>();
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function run(action: "preview" | "import" | "count") {
+    setBusy(true);
+    setStatus("Checking your account…");
     try {
-      const rows = ["fr", "ja"].map(code => {
-        const data = readTransfer(code === "fr" ? "fr" : "ja");
-        const chats = [...(data.conversations || []), ...(data.logs || []), ...(data.notebooks || [])];
-        const counts = Object.entries(data).map(([key, value]) =>
-          key + " " + (key === "progress" ? Number(Boolean(value)) : Object.keys(value || {}).length));
-        return [code === "fr" ? "French" : "Japanese", ...counts,
-          "distinct chat IDs " + new Set(chats.map(c => c.id)).size,
-          "local chat IDs " + new Set(chats.filter(c => c.id.startsWith("local-")).map(c => c.id)).size,
-          "chats with learner messages " + new Set(chats.filter(c => c.messages.some((m: {role: string}) => m.role === "user")).map(c => c.id)).size,
-          "bytes " + new Blob([JSON.stringify(data)]).size].join("\n");
-      });
-      setReport(rows.join("\n\n"));
-    } catch {
-      setReport("Unable to read all saved data. No changes made.");
-    }
+      if (action !== "count") {
+        const data = read();
+        const snapshot = JSON.stringify(data);
+        if (action === "import" && preview !== snapshot) throw new Error("Device data changed. Compare again.");
+        const res = await fetch("/api/device-sync", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body: JSON.stringify({action,email,data}),
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error([json.error,json.field?.join(".")].filter(Boolean).join(" "));
+        const rows: Report[] = json.result;
+        setReports(rows);
+        const conflict = rows.some(r => r.conflicts);
+        const saved = rows.every(r => r.backedUp);
+        setPreview(action === "preview" && !conflict && !saved ? snapshot : "");
+        setStatus(conflict ? "Different versions of the same chat need review. No changes made." :
+          action === "import" ? "Import verified. Both language backups match the device records." :
+          saved ? "Already backed up. No repeat import needed." : "Comparison complete. No database changes yet.");
+      } else {
+        setStatus("Read directly from the database.");
+      }
+      const res = await fetch("/api/device-sync",{cache:"no-store"});
+      if (!res.ok) throw new Error("Cannot read account totals. Sign in and retry.");
+      setCounts(await res.json());
+    } catch (e) {
+      setPreview("");
+      setStatus(e instanceof Error ? e.message : "Unable to check your data. Please try again.");
+    } finally { setBusy(false); }
   }
-  return (
-    <section className="mt-6 space-y-5">
-      <p className="text-paper">Signed in as {email}</p>
-      <p className="text-mist">Review practice stored in this browser. Scanning leaves your data on this device.</p>
-      <button type="button" onClick={scan} className="rounded-full bg-citrus px-5 py-3 font-semibold text-ink">Scan this browser</button>
-      <pre role="status" className="whitespace-pre-wrap text-sm text-paper">{report}</pre>
-    </section>
-  );
+  const primary="rounded-full bg-citrus px-5 py-3 font-semibold text-ink disabled:opacity-60";
+  return <section className="mt-6 space-y-5">
+    <p className="break-words text-paper">Signed in as {email}</p>
+    <p className="text-mist">Compare the French and Japanese practice in this browser with your account. Only use this on a personal device. Comparison sends the records to Lune for review without saving them.</p>
+    <div className="flex flex-wrap gap-3">
+      <button disabled={busy} onClick={()=>run("preview")} className={primary}>Compare this device</button>
+      <button disabled={busy} onClick={()=>run("count")} className="rounded-full border border-mist/40 px-5 py-3 text-paper">Check database</button>
+    </div>
+    <p role="status" className="text-citrus">{status}</p>
+    {reports.map(r=><article key={r.lang} className="rounded-xl bg-ink-2 p-4">
+      <h2 className="font-semibold text-paper">{label(r.lang)} · {r.backedUp ? "Backed up" : "Proposed additions"}</h2>
+      <p>{describe(r)}</p>
+      <p className="text-sm text-mist">{r.messages} new messages · {r.matched} existing matches · {r.mirrors} overlapping copies · {r.empty} starter records · {r.conflicts} conflicts</p>
+    </article>)}
+    {preview && <div className="space-y-3">
+      <p className="text-mist">Import adds missing records and saves a recovery copy of this browser’s practice, including progress and starter chats. It keeps the originals and leaves existing database rows intact.</p>
+      <button disabled={busy} onClick={()=>run("import")} className={primary}>Back up and import</button>
+    </div>}
+    {counts && <div className="space-y-3 border-t border-mist/30 pt-5">
+      <h2 className="text-xl font-semibold">Account totals</h2>
+      {Object.entries(counts).map(([lang,row])=><p className="text-mist" key={lang}>{label(lang)} · {describe(row)} · {row.backups} recovery snapshots</p>)}
+    </div>}
+  </section>;
 }

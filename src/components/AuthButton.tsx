@@ -50,7 +50,7 @@ export function AuthButton() {
           disabled={pending}
           onClick={() =>
             startTransition(async () => {
-              await signOut({ callbackUrl: "/" });
+              await signOut({ callbackUrl: window.location.pathname === "/sync" ? "/sync" : "/" });
             })
           }
           className="rounded-full border border-[var(--line)] px-3 py-1.5 text-sm text-mist hover:text-paper disabled:opacity-40"
@@ -79,7 +79,7 @@ export function AuthButton() {
       disabled={pending}
       onClick={() =>
         startTransition(async () => {
-          await signIn("google", { callbackUrl: "/" });
+          await signIn("google", { callbackUrl: window.location.pathname === "/sync" ? "/sync" : "/" });
         })
       }
       className="rounded-full bg-paper px-4 py-2 text-sm font-semibold text-ink hover:bg-white disabled:opacity-40"

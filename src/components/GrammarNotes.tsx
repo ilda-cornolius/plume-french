@@ -74,9 +74,9 @@ function mapServerChat(
 }
 
 async function loadServerKind(
-  kind: "chat" | "cahier"
+  kind: "chat" | "cahier" | "grammar"
 ): Promise<ChatLog[] | null> {
-  const source = kind === "cahier" ? "cahier" : "parler";
+  const source = kind === "chat" ? "parler" : kind;
   const listRes = await fetch(`/api/conversations?kind=${kind}`, {
     credentials: "include",
   });
@@ -119,9 +119,9 @@ function FrenchGrammarNotes() {
   const [savingDay, setSavingDay] = useState<string | null>(null);
   const [saveNote, setSaveNote] = useState<Record<string, string>>({});
 
-  const summarizeDay = useCallback(async (group: DayGroup) => {
+  const summarizeDay = useCallback(async (group: DayGroup, saved: DaySummaryCache[], signedIn: boolean) => {
     const hash = dayContentHash(group.chats);
-    const cached = readDaySummary(group.day, hash);
+    const cached = saved.find(s => s.day === group.day && s.hash === hash) ?? readDaySummary(group.day, hash);
     if (cached) {
       setSummaries((prev) => ({ ...prev, [group.day]: cached }));
       return;
@@ -169,6 +169,12 @@ function FrenchGrammarNotes() {
               : null,
       };
       writeDaySummary(entry);
+      if (signedIn && entry.engine !== "on-device") {
+        void fetch("/api/grammar-notes/saved", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(entry),
+        }).then(res => { if (!res.ok) setDeviceOnly(true); }).catch(() => setDeviceOnly(true));
+      }
       setSummaries((prev) => ({ ...prev, [group.day]: entry }));
     } catch {
       const entry: DaySummaryCache = {
@@ -191,17 +197,21 @@ function FrenchGrammarNotes() {
       let extra: ChatLog[] = [];
       let serverOk = false;
       try {
-        const [parler, cahier] = await Promise.all([
+        const [parler, cahier, grammar] = await Promise.all([
           loadServerKind("chat"),
           loadServerKind("cahier"),
+          loadServerKind("grammar"),
         ]);
         if (parler && cahier) {
           serverOk = true;
-          extra = [...parler, ...cahier];
+          extra = [...parler, ...cahier, ...(grammar || [])];
         }
       } catch {
         serverOk = false;
       }
+      const archive = await fetch("/api/grammar-notes/saved", { cache: "no-store" })
+        .then(res => res.ok ? res.json() : null).catch(() => null);
+      const saved = archive?.rows?.map((r: {entry: DaySummaryCache}) => r.entry) || [];
       if (cancelled) return;
       setDeviceOnly(!serverOk);
       const nextGroups = groupChatsByDay(collectSavedChats(extra));
@@ -209,7 +219,7 @@ function FrenchGrammarNotes() {
       setLoading(false);
       for (const group of nextGroups) {
         if (cancelled) return;
-        await summarizeDay(group);
+        await summarizeDay(group, saved, !!archive?.signedIn);
       }
     })();
     return () => {

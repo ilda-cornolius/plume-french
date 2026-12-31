@@ -54,3 +54,30 @@ async function startLocal(): Promise<PGlite> {
   }
   return db;
 }
+
+export type Query = <T>(text: string, params?: unknown[]) => Promise<T[]>;
+
+/** Keep the snapshot, import and read-back on one PostgreSQL connection. */
+export async function transaction<T>(run: (query: Query) => Promise<T>): Promise<T> {
+  const url = databaseUrl();
+  if (!url) {
+    if (requiresHostedPostgres()) throw new Error("Database unavailable");
+    local ??= startLocal();
+    return (await local).transaction(tx =>
+      run(async <R>(text: string, params?: unknown[]) => (await tx.query<R>(text, params)).rows)
+    );
+  }
+  pool ??= new pg.Pool({ connectionString: url, max: 5 });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+    const value = await run(async (text, params) => (await client.query(text, params)).rows);
+    await client.query("COMMIT");
+    return value;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}

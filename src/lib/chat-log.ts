@@ -210,7 +210,13 @@ export function collectSavedChats(extra: ChatLog[] = []): ChatLog[] {
   };
   for (const chat of listChatLogs()) add(chat);
   for (const chat of cahierStore("fr").listLocalCahierChats()) add(fromCahier(chat));
-  for (const chat of extra) add(chat);
+  // Ask Lune can keep a separate log ID for the same server transcript.
+  const transcript = (chat: ChatLog) => JSON.stringify(chat.messages.map(m => [m.role,m.content]));
+  const localGrammar = new Set([...byId.values()].filter(c => c.source === "grammar").map(transcript));
+  for (const chat of extra) {
+    if (chat.source === "grammar" && !byId.has(chat.id) && localGrammar.has(transcript(chat))) continue;
+    add(chat);
+  }
   return [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 

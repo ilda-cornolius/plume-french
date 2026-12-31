@@ -109,6 +109,10 @@ export function CahierPractice() {
   const localCardsFromTurns = isJa ? jaCardsFromTurns : frCards;
   const deckTitleFromTurns = isJa ? jaDeckTitle : frDeckTitle;
   const store = cahierStore(lang);
+  // Device imports retain IDs so cached records and database rows match.
+  const remoteIds = useRef(new Set<string>());
+  const deviceOnly = useCallback((id: string) =>
+    id.startsWith("local-") && !remoteIds.current.has(id), []);
   const { listLocalCahierChats, getLocalCahierChat, createLocalCahierChat, saveLocalCahierChat, deleteLocalCahierChat, listLocalDecks, getLocalDeck, saveLocalDeck, deleteLocalDeck } = store;
 
   const [messages, setMessages] = useState<CahierMessage[]>([GREETING]);
@@ -169,6 +173,7 @@ export function CahierPractice() {
           preview: c.preview,
         })
       );
+      for (const c of serverItems) remoteIds.current.add(c.id);
       setHistory(mergeCahierHistory(serverItems, summariesFromLocal(store)));
       return true;
     } catch {
@@ -189,15 +194,16 @@ export function CahierPractice() {
           updatedAt: d.updatedAt,
         })
       );
+      for (const d of serverDecks) remoteIds.current.add(d.id);
       const localOnly = deckSummariesFromLocal(store).filter(
-        (d) => d.id.startsWith("local-")
+        (d) => deviceOnly(d.id)
       );
       setDecks([...localOnly, ...serverDecks]);
       return true;
     } catch {
       return false;
     }
-  }, [fetch, store]);
+  }, [deviceOnly, fetch, store]);
 
   const persistMessages = useCallback(
     async (id: string, msgs: CahierMessage[]) => {
@@ -215,7 +221,7 @@ export function CahierPractice() {
           intent: m.intent,
         })),
       }, lang);
-      if (id.startsWith("local-")) {
+      if (deviceOnly(id)) {
         refreshLocalLists();
         return;
       }
@@ -245,7 +251,7 @@ export function CahierPractice() {
         refreshLocalLists();
       }
     },
-    [fetch, lang, saveLocalCahierChat, refreshLocalLists, refreshServerHistory]
+    [deviceOnly, fetch, lang, saveLocalCahierChat, refreshLocalLists, refreshServerHistory]
   );
 
   const schedulePersist = useCallback(
@@ -342,7 +348,7 @@ export function CahierPractice() {
           const latest = items.find((item) => item.preview) || items[0];
           if (latest) {
             const local = getLocalCahierChat(latest.id);
-            if (latest.id.startsWith("local-") && local && !userActed.current) {
+            if (deviceOnly(latest.id) && local && !userActed.current) {
               setConversationId(local.id);
               const next = local.messages.length ? local.messages : [GREETING];
               setMessages(next);
@@ -474,7 +480,7 @@ export function CahierPractice() {
     setOpenDeck(null);
     setAnkiHint(null);
     setError(null);
-    if (id.startsWith("local-") || !serverHistory) {
+    if (deviceOnly(id) || !serverHistory) {
       const chat = getLocalCahierChat(id);
       if (!chat) {
         setError("That chat could not be opened.");
@@ -535,7 +541,7 @@ export function CahierPractice() {
 
   async function removeConversation(id: string) {
     deleteLocalCahierChat(id);
-    if (!id.startsWith("local-") && serverHistory) {
+    if (!deviceOnly(id) && serverHistory) {
       try {
         await fetch(`/api/conversations/${id}`, {
           method: "DELETE",
@@ -676,7 +682,7 @@ export function CahierPractice() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             title,
-            sourceConversationId: conversationId?.startsWith("local-")
+            sourceConversationId: conversationId && deviceOnly(conversationId)
               ? null
               : conversationId,
             cards,
@@ -761,7 +767,7 @@ export function CahierPractice() {
 
   async function openSavedDeck(id: string) {
     setFlipped({});
-    if (id.startsWith("local-") || !serverHistory) {
+    if (deviceOnly(id) || !serverHistory) {
       setOpenDeck(getLocalDeck(id));
       return;
     }
@@ -790,7 +796,7 @@ export function CahierPractice() {
 
   async function removeDeck(id: string) {
     deleteLocalDeck(id);
-    if (!id.startsWith("local-") && serverHistory) {
+    if (!deviceOnly(id) && serverHistory) {
       try {
         await fetch(`/api/learner-decks/${id}`, {
           method: "DELETE",

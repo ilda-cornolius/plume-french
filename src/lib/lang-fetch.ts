@@ -234,8 +234,9 @@ export function historyFetcherFor(lang: Lang): Fetcher {
     const historyUrl = isConversationUrl(url) || isLessonUrl(url);
     if (!historyUrl) return remote(url, init);
 
-    const localId = /\/api\/conversations\/local-/.test(url);
-    if (down.has(lang) || localId) {
+    // Imported conversations retain their original ID. A server 404
+    // still falls through to the local store for unimported conversations.
+    if (down.has(lang)) {
       return isLessonUrl(url)
         ? onDeviceLessons(lang, init)
         : onDeviceConversations(lang, url, init);
