@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
+import { HearFrench } from "@/components/HearFrench";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 import { normalizeSay } from "@/lib/fr-gloss";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -76,7 +77,7 @@ function isSaveableWord(w: string): boolean {
 }
 
 const CARD_EST_W = 220;
-const CARD_EST_H = 320;
+const CARD_EST_H = 390;
 const CARD_GAP = 8;
 const CARD_MARGIN = 12;
 
@@ -522,7 +523,7 @@ export function HoverSaveWords({
               e.stopPropagation();
               void openWord(t.value, e.currentTarget);
             }}
-            aria-label={`${t.value}${infoOf(t.value).en ? `: ${infoOf(t.value).en}` : ""}${infoOf(t.value).ipa ? ` (${infoOf(t.value).ipa})` : ""}. Meaning, pronunciation, save to Anki`}
+            aria-label={`${t.value}${infoOf(t.value).en ? `: ${infoOf(t.value).en}` : ""}${infoOf(t.value).ipa ? ` (${infoOf(t.value).ipa})` : ""}. Meaning, hear pronunciation, save to Anki`}
           >
             <span
               className={`leading-tight ${
@@ -607,6 +608,9 @@ export function HoverSaveWords({
               <p className={isJa ? "text-xs text-citrus/90" : "text-[11px] italic text-citrus/90"}>
                 {active.ipa || infoOf(active.word).ipa || "…"}
               </p>
+              {!isJa && (<div className="flex justify-center pt-2">
+                <HearFrench text={active.word} label="Hear" compact />
+              </div>)}
               {isJa && active.lemma && active.lemma !== active.word && active.en !== JA_UNKNOWN && (
                 <p className="pt-1 text-[11px] text-mist/70">
                   Dictionary form: <span lang="ja" className="text-paper">{active.lemma}</span>

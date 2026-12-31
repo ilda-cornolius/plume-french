@@ -20,6 +20,7 @@ import {
   listChatLogsBySource,
   upsertChatLog,
 } from "@/lib/chat-log";
+import { HearFrench } from "@/components/HearFrench";
 
 type Correction = {
   original: string;
@@ -739,9 +740,9 @@ export function ChatPractice() {
             pronOnLabel="Pronunciation: On"
             pronOffLabel="Pronunciation: Off"
             hint={
-              pronOn || glossOn
-                ? "Tap or hover a word for meaning and pronunciation. Toggles only show tips under words."
-                : "Tap or hover a word for meaning and pronunciation."
+              isJa ? undefined : pronOn || glossOn
+                ? "Tap or hover a word to hear it, see the meaning, and save. Toggles only show tips under words."
+                : "Tap or hover a word to hear it, see the meaning, and save."
             }
             hintClassName="hidden sm:block"
             onGlossChange={(on) => {
@@ -779,6 +780,14 @@ export function ChatPractice() {
                       onSaved={(_w, msg) => setAnkiHint(msg)}
                       onError={(msg) => setAnkiHint(msg)}
                     />
+                    {!isJa && (<div className="mt-2">
+                      <HearFrench
+                        text={m.content}
+                        label={m.role === "assistant" ? "Hear reply" : "Hear"}
+                        compact
+                        tone={m.role === "user" ? "on-light" : "on-dark"}
+                      />
+                    </div>)}
                   </div>
                 </div>
                 {m.role === "assistant" && m.correction?.suggested && (

@@ -21,6 +21,7 @@ import {
 import { GlossToolbar } from "@/components/GlossToolbar";
 import { GrammarChatPopup } from "@/components/GrammarChatPopup";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
+import { HearFrench } from "@/components/HearFrench";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 
 type Issue = {
@@ -332,8 +333,7 @@ export function WritingPractice() {
         </h2>
         <p className="mt-2 text-base leading-relaxed text-mist sm:text-lg">
           {isJa ? "Type Japanese, romaji, English or a mix." : "Type mixed French and English."} Sessions save for{" "}
-          <span className="text-paper">{ownerLabel}</span>. Tap a word for
-          meaning and {isJa ? "reading" : "pronunciation"}.
+          <span className="text-paper">{ownerLabel}</span>. {isJa ? "Tap a word for meaning and reading." : "Tap a word to hear it, see the meaning, and save."}
         </p>
       </div>
 
@@ -487,7 +487,11 @@ export function WritingPractice() {
                     </span>
                   </p>
                 )}
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="mt-4 flex flex-wrap items-start gap-2">
+                  {!isJa && <HearFrench
+                    text={result.corrected}
+                    label="Hear sentence"
+                  />}
                   <button
                     type="button"
                     onClick={saveToAnki}
