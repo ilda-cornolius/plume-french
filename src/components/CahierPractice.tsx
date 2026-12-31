@@ -12,24 +12,23 @@ import { GlossToolbar } from "@/components/GlossToolbar";
 import { AnkiSaveDeckPicker } from "@/components/AnkiSaveDeckPicker";
 import { readAnkiSaveDeck } from "@/lib/anki-save-deck";
 import {
-  deckTitleFromTurns,
-  localCardsFromTurns,
-  localSuggestions,
+  deckTitleFromTurns as frDeckTitle,
+  localCardsFromTurns as frCards,
+  localSuggestions as frSuggestions,
   type CahierCardDraft,
 } from "@/lib/cahier-help";
 import {
-  createLocalCahierChat,
-  deleteLocalCahierChat,
-  deleteLocalDeck,
-  getLocalCahierChat,
-  getLocalDeck,
-  listLocalCahierChats,
-  listLocalDecks,
-  saveLocalCahierChat,
-  saveLocalDeck,
+  cahierStore,
   type CahierMessage,
   type LocalDeck,
 } from "@/lib/cahier-store";
+import { JaText, KanaTypingToggle, useKanaInput } from "@/components/JapaneseText";
+import { useLanguage } from "@/components/LanguageProvider";
+import { isImeComposing, langMeta, quoteIn } from "@/lib/language";
+import { fetcherFor } from "@/lib/lang-fetch";
+import { hasJapanese } from "@/lib/ja/kana";
+import { JA_NOTEBOOK_GREETING, JA_SUGGESTION_GLOSS } from "@/lib/ja/content";
+import { jaCardsFromTurns, jaDeckTitle, jaSuggestions } from "@/lib/ja/notebook";
 
 type ConvSummary = {
   id: string;
@@ -45,11 +44,15 @@ type DeckSummary = {
   updatedAt: string;
 };
 
-const GREETING: CahierMessage = {
+const FR_GREETING: CahierMessage = {
   role: "assistant",
   content:
     "Bonjour ! Écris en français, en anglais, ou les deux. Je te montre le français, et tu peux toucher un mot pour le sens et la prononciation.",
 };
+
+const JA_GREETING: CahierMessage = { role: "assistant", content: JA_NOTEBOOK_GREETING };
+
+type Store = ReturnType<typeof cahierStore>;
 
 function formatChatDate(value: string): string {
   const date = new Date(value);
@@ -62,8 +65,8 @@ function formatChatDate(value: string): string {
   });
 }
 
-function summariesFromLocal(): ConvSummary[] {
-  return listLocalCahierChats().map((c) => ({
+function summariesFromLocal(store: Store): ConvSummary[] {
+  return store.listLocalCahierChats().map((c) => ({
     id: c.id,
     title: c.title,
     updatedAt: c.updatedAt,
@@ -71,8 +74,8 @@ function summariesFromLocal(): ConvSummary[] {
   }));
 }
 
-function deckSummariesFromLocal(): DeckSummary[] {
-  return listLocalDecks().map((d) => ({
+function deckSummariesFromLocal(store: Store): DeckSummary[] {
+  return store.listLocalDecks().map((d) => ({
     id: d.id,
     title: d.title,
     cardCount: d.cardCount,
@@ -81,6 +84,18 @@ function deckSummariesFromLocal(): DeckSummary[] {
 }
 
 export function CahierPractice() {
+  const lang = useLanguage();
+  const isJa = lang === "ja";
+  const langName = langMeta(lang).name;
+  const fetch = fetcherFor(lang);
+  const kana = useKanaInput(isJa);
+  const GREETING = isJa ? JA_GREETING : FR_GREETING;
+  const localSuggestions = isJa ? jaSuggestions : frSuggestions;
+  const localCardsFromTurns = isJa ? jaCardsFromTurns : frCards;
+  const deckTitleFromTurns = isJa ? jaDeckTitle : frDeckTitle;
+  const store = cahierStore(lang);
+  const { listLocalCahierChats, getLocalCahierChat, createLocalCahierChat, saveLocalCahierChat, deleteLocalCahierChat, listLocalDecks, getLocalDeck, saveLocalDeck, deleteLocalDeck } = store;
+
   const [messages, setMessages] = useState<CahierMessage[]>([GREETING]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
@@ -99,7 +114,7 @@ export function CahierPractice() {
     localSuggestions([])
   );
   const [draftCards, setDraftCards] = useState<CahierCardDraft[]>([]);
-  const [deckTitle, setDeckTitle] = useState("Cahier deck");
+  const [deckTitle, setDeckTitle] = useState(isJa ? "ノート deck" : "Cahier deck");
   const [savingDeck, setSavingDeck] = useState(false);
   const [savingAnki, setSavingAnki] = useState(false);
   const [deckNote, setDeckNote] = useState<string | null>(null);
@@ -114,14 +129,14 @@ export function CahierPractice() {
   const hasLearnerTurn = messages.some((m) => m.role === "user");
 
   useEffect(() => {
-    setGlossOn(readGlossEnabled());
-    setPronOn(readPronunciationEnabled());
-  }, []);
+    setGlossOn(readGlossEnabled(lang));
+    setPronOn(readPronunciationEnabled(lang));
+  }, [lang]);
 
   const refreshLocalLists = useCallback(() => {
-    setHistory(summariesFromLocal());
-    setDecks(deckSummariesFromLocal());
-  }, []);
+    setHistory(summariesFromLocal(store));
+    setDecks(deckSummariesFromLocal(store));
+  }, [store]);
 
   const refreshServerHistory = useCallback(async (): Promise<boolean> => {
     try {
@@ -145,7 +160,7 @@ export function CahierPractice() {
     } catch {
       return false;
     }
-  }, []);
+  }, [fetch]);
 
   const refreshServerDecks = useCallback(async (): Promise<boolean> => {
     try {
@@ -160,7 +175,7 @@ export function CahierPractice() {
           updatedAt: d.updatedAt,
         })
       );
-      const localOnly = deckSummariesFromLocal().filter(
+      const localOnly = deckSummariesFromLocal(store).filter(
         (d) => d.id.startsWith("local-")
       );
       setDecks([...localOnly, ...serverDecks]);
@@ -168,7 +183,7 @@ export function CahierPractice() {
     } catch {
       return false;
     }
-  }, []);
+  }, [fetch, store]);
 
   const persistMessages = useCallback(
     async (id: string, msgs: CahierMessage[]) => {
@@ -203,7 +218,7 @@ export function CahierPractice() {
         refreshLocalLists();
       }
     },
-    [refreshLocalLists, refreshServerHistory, serverHistory]
+    [fetch, saveLocalCahierChat, refreshLocalLists, refreshServerHistory]
   );
 
   const schedulePersist = useCallback(
@@ -239,7 +254,7 @@ export function CahierPractice() {
     setConversationId(local.id);
     refreshLocalLists();
     return local.id;
-  }, [conversationId, refreshLocalLists, serverHistory]);
+  }, [conversationId, createLocalCahierChat, fetch, refreshLocalLists]);
 
   const refreshAssist = useCallback(async (turns: CahierMessage[]) => {
     setSuggestions(localSuggestions(turns));
@@ -273,7 +288,7 @@ export function CahierPractice() {
     } catch {
       // keep local suggestions and cards
     }
-  }, []);
+  }, [fetch, localSuggestions, localCardsFromTurns, deckTitleFromTurns]);
 
   useEffect(() => {
     let cancelled = false;
@@ -281,8 +296,8 @@ export function CahierPractice() {
 
     (async () => {
       setHydrating(true);
-      const localChats = summariesFromLocal();
-      setDecks(deckSummariesFromLocal());
+      const localChats = summariesFromLocal(store);
+      setDecks(deckSummariesFromLocal(store));
       try {
         const listed = await refreshServerHistory();
         if (cancelled) return;
@@ -498,7 +513,7 @@ export function CahierPractice() {
   }
 
   async function send(text?: string) {
-    const typed = (text ?? input).trim();
+    const typed = (text ?? kana.finish(input)).trim();
     if (!typed || pending) return;
     userActed.current = true;
     setInput("");
@@ -521,6 +536,9 @@ export function CahierPractice() {
           french = rewrite.corrected.trim();
         }
         if (typeof rewrite.intent === "string") intent = rewrite.intent.trim();
+        if (isJa && !hasJapanese(french)) {
+          setDeckNote("The built-in translator couldn't turn that into Japanese, so it has no cards yet. Try a simpler sentence.");
+        }
       }
     } catch {
       french = typed;
@@ -557,7 +575,7 @@ export function CahierPractice() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || "Plume could not reply just now.");
+        throw new Error(data.error || "Lune could not reply just now.");
       }
       const withReply: CahierMessage[] = [
         ...next,
@@ -648,8 +666,8 @@ export function CahierPractice() {
       }
       setDeckNote(
         savedOnServer
-          ? `Saved ${cards.length} card(s) in Plume as « ${title} ».`
-          : `Saved ${cards.length} card(s) on this device as « ${title} ». Server deck storage needs a database on the live site.`
+          ? `Saved ${cards.length} card(s) in Lune as ${quoteIn(title, lang)}.`
+          : `Saved ${cards.length} card(s) on this device as ${quoteIn(title, lang)}. Server deck storage needs a database on the live site.`
       );
       if (!savedOnServer) setOpenDeck(local);
     } catch {
@@ -673,7 +691,7 @@ export function CahierPractice() {
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          deckName: readAnkiSaveDeck(),
+          deckName: readAnkiSaveDeck(lang),
           cards: cards.map((c) => ({
             front: c.front,
             back: c.back,
@@ -685,7 +703,7 @@ export function CahierPractice() {
       if (!res.ok) {
         setDeckNote(
           data.needsConnect
-            ? "Connect AnkiWeb on the Anki page first, then save again. The deck can still be saved in Plume."
+            ? "Connect AnkiWeb on the Anki page first, then save again. The deck can still be saved in Lune."
             : data.error || "Anki upload failed"
         );
         return;
@@ -755,10 +773,10 @@ export function CahierPractice() {
           Notebook
         </p>
         <h1 className="brand-display text-2xl font-extrabold text-paper sm:text-4xl">
-          Cahier
+          {isJa ? "ノート" : "Cahier"}
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-mist sm:text-base">
-          Write mixed French and English. Plume shows the French, keeps this
+          {isJa ? "Write Japanese, romaji, English or a mix. Lune shows the Japanese," : "Write mixed French and English. Lune shows the French,"} keeps this
           conversation, suggests what to say next, and can build a deck from the
           useful words. Saved for{" "}
           <span className="text-paper">{ownerLabel}</span>
@@ -870,11 +888,11 @@ export function CahierPractice() {
               hintClassName="hidden sm:block"
               onGlossChange={(on) => {
                 setGlossOn(on);
-                writeGlossEnabled(on);
+                writeGlossEnabled(on, lang);
               }}
               onPronChange={(on) => {
                 setPronOn(on);
-                writePronunciationEnabled(on);
+                writePronunciationEnabled(on, lang);
               }}
             />
 
@@ -916,7 +934,7 @@ export function CahierPractice() {
               ))}
               {pending && (
                 <p className="text-sm text-mist/80" role="status">
-                  Plume is writing the French…
+                  Lune is writing the {langName}…
                 </p>
               )}
             </div>
@@ -936,6 +954,9 @@ export function CahierPractice() {
                       className="shrink-0 whitespace-nowrap rounded-full border border-[var(--line)] px-3 py-1.5 text-xs text-mist transition hover:border-citrus/40 hover:text-paper disabled:opacity-40"
                     >
                       {prompt}
+                      {isJa && JA_SUGGESTION_GLOSS[prompt] && (
+                        <span className="block text-left text-[10px] text-mist/60">{JA_SUGGESTION_GLOSS[prompt]}</span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -956,17 +977,18 @@ export function CahierPractice() {
                 rows={2}
                 inputMode="text"
                 autoComplete="off"
-                spellCheck
+                spellCheck={!isJa}
+                lang={isJa ? "ja" : undefined}
                 enterKeyHint="send"
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => setInput(kana.convert(e))}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  if (e.key === "Enter" && !e.shiftKey && !isImeComposing(e)) {
                     e.preventDefault();
                     void send();
                   }
                 }}
-                placeholder="Écris en français, English, or both…"
+                placeholder={isJa ? "日本語, romaji, English or a mix…" : "Écris en français, English, or both…"}
                 className="pointer-events-auto relative z-50 min-h-[2.75rem] w-full min-w-0 flex-1 resize-none touch-manipulation select-text rounded-[1.75rem] border border-[var(--line)] bg-[#f4fafb] px-4 py-2.5 text-base leading-snug text-black outline-none placeholder:text-black/40 focus:border-citrus/50 sm:px-5 sm:text-lg"
                 style={{ WebkitUserSelect: "text", userSelect: "text" }}
               />
@@ -975,9 +997,10 @@ export function CahierPractice() {
                 disabled={!canSend || pending}
                 className="relative z-50 min-h-11 shrink-0 touch-manipulation rounded-full bg-citrus px-4 py-2.5 text-sm font-semibold text-ink hover:bg-citrus-dim disabled:opacity-40 sm:px-6 sm:text-base"
               >
-                Envoyer
+                {isJa ? "送信" : "Envoyer"}
               </button>
             </form>
+            {isJa && <KanaTypingToggle compact className="mt-2" />}
             {error && (
               <p className="mt-2 text-xs text-ember" role="alert">
                 {error}
@@ -1007,7 +1030,7 @@ export function CahierPractice() {
                   disabled={savingDeck || pending}
                   className="min-h-11 rounded-full bg-citrus px-4 py-2 text-sm font-semibold text-ink hover:bg-citrus-dim disabled:opacity-40"
                 >
-                  {savingDeck ? "Saving…" : "Save deck in Plume"}
+                  {savingDeck ? "Saving…" : "Save deck in Lune"}
                 </button>
                 <button
                   type="button"
@@ -1036,7 +1059,7 @@ export function CahierPractice() {
                         onError={(msg) => setAnkiHint(msg)}
                       />
                     </p>
-                    <p className="mt-1 text-xs text-mist">{card.back}</p>
+                    <p className={`mt-1 text-xs text-mist ${isJa ? "whitespace-pre-line" : ""}`}>{card.back}</p>
                   </li>
                 ))}
               </ul>
@@ -1078,10 +1101,10 @@ export function CahierPractice() {
                         className="min-h-24 w-full rounded-xl border border-[var(--line)] bg-ink/40 px-3 py-3 text-left"
                       >
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-mist/50">
-                          {showBack ? "English" : "French"}
+                          {showBack ? "English" : langName}
                         </p>
-                        <p className="mt-1 text-sm text-paper">
-                          {showBack ? card.back : card.front}
+                        <p className={`mt-1 text-paper ${isJa ? (showBack ? "whitespace-pre-line text-sm" : "text-lg") : "text-sm"}`}>
+                          {showBack ? card.back : isJa ? <JaText text={card.front} /> : card.front}
                         </p>
                       </button>
                     </li>

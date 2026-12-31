@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { jsonWithOwner } from "@/lib/api-owner";
+import { jsonWithOwner, storageOwner } from "@/lib/api-owner";
 import {
   readJsonBodyCapped,
   requireConversationCaller,
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   const { owner, newRateCookie } = gate;
 
   try {
-    const cards = await listFlashCards(owner.ownerId);
+    const cards = await listFlashCards(storageOwner(owner, request));
     return jsonWithOwner(
       { cards, ownerLabel: owner.label },
       owner,
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
       });
     }
     const { cards, saved } = await upsertFlashCards(
-      owner.ownerId,
+      storageOwner(owner, request),
       parsed.data.cards
     );
     return jsonWithOwner(

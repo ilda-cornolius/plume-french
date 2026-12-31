@@ -21,7 +21,7 @@ export type RewriteResult = {
   model?: string;
 };
 
-const SYSTEM_PROMPT = `You are Plume, a French writing coach for learners.
+const SYSTEM_PROMPT = `You are Lune, a French writing coach for learners.
 The user may write messy mixed French and English (Franglais), typos, or incomplete sentences.
 Your job:
 1) Infer what they meant to say.

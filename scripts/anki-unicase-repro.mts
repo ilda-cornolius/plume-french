@@ -139,6 +139,21 @@ async function main() {
   }
   assertUploadedCollection(result.bytes);
   console.log("PASS added=", result.added, "deckId=", result.deckId, "deck=", result.deckName);
+
+  // The renamed default keeps using a collection's existing pre-rename deck.
+  const legacy = await addCardsToCollection(result.bytes, [{ front: "bonjour", back: "hello" }], "Lune · Appris");
+  if (legacy.deckName !== "Plume · Appris" || legacy.deckId !== result.deckId) throw new Error("legacy deck stranded");
+  assertUploadedCollection(legacy.bytes);
+
+  const fresh = await addCardsToCollection(bytes, [{ front: "bonjour", back: "hello" }]);
+  if (fresh.deckName !== "Lune · Appris") throw new Error("fresh default deck wrong");
+  const stale = await addCardsToCollection(fresh.bytes, [{ front: "merci", back: "thanks" }], "Plume · Appris");
+  if (stale.deckId !== fresh.deckId) throw new Error("duplicate default deck");
+
+  const ja = await addCardsToCollection(stale.bytes, [{ front: "日本語", back: "Japanese" }], "Lune · 日本語", ["lune", "japanese"]);
+  const again = await addCardsToCollection(ja.bytes, [{ front: "猫", back: "cat" }], "Lune · 日本語", ["lune", "japanese"]);
+  if (ja.deckId === fresh.deckId || again.deckId !== ja.deckId) throw new Error("japanese deck wrong");
+  console.log("PASS default deck mapping and Japanese deck");
 }
 
 main().catch((e) => {

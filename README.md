@@ -1,6 +1,6 @@
-# Plume
+# Lune
 
-French writing + chat practice with Gemini AI, Google sign-in, levels, AnkiWeb sync, and installable PWA.
+French and Japanese writing + chat practice with Gemini AI, Google sign-in, levels, AnkiWeb sync, and installable PWA.
 
 ## Run locally
 
@@ -43,14 +43,33 @@ Until these are set, the nav shows “Google login off”; the rest of the app s
 - **Parler** — conversation chat (Gemini) with **server-side history** (Postgres on publish / PGlite locally)
 - **Cahier** — mixed French/English chat with rewrite, word help, saved history, next-topic prompts, and a new in-app deck from the conversation. AnkiWeb save uses the remembered deck. If the live site has no database, Cahier history and decks stay on the device.
 - **Hover → Anki** — hover (or tap) a word → pick an Anki deck, then save. The chosen deck name is remembered for later saves.
-- **Flash cards** — saved words are also reviewable in-app at `/cards` (French / English / pronunciation)
+- **Flash cards** — saved words are also reviewable in-app at `/cards` (separate French and Japanese decks with English meanings)
 - **EN under FR** — toggle English glosses under French words
 - **Pronunciation** — toggle English sound-alikes (e.g. bohn-ZHOOR) under words / hover
 - **Anki** — AnkiWeb connect / refresh / upload. Clicking a deck remembers it as the save target for later rewrite, word, and Cahier saves.
 - **PWA** — installable on Android Chrome (Add to Home Screen) via `manifest.webmanifest` + service worker
 - **Google login** — Auth.js (NextAuth v5); chats keyed by Cursor identity → Google → cookie
 
+## Languages
+
+The **French / Japanese** toggle in the header switches every feature. French is the default and the choice is remembered in the browser. Japanese mode adds word segmentation, furigana, romaji, IME-safe Enter handling and optional romaji → kana typing. It works with Gemini or with the built-in engine in `src/lib/ja/`.
+
+History, decks, progress and the remembered Anki deck are separate per language. French keeps its original storage, so existing data is unchanged. Japanese rows in the database use the owner id `<owner>#lang=ja`, which needs no migration. When the server store is unavailable, Japanese writing and chat history is kept on the device.
+
+To make a new feature language-aware:
+
+- Read `const lang = useLanguage()` from `@/components/LanguageProvider`. Page content remounts when it changes.
+- Call APIs with `fetcherFor(lang)` from `@/lib/lang-fetch` and read the language on the server with `langFromRequest(req, body)`.
+- Namespace storage with `langKey(key, lang)` on the device and `storageOwner(owner, request)` in database routes.
+- Use `<HoverSaveWords>` for word help and `isImeComposing(e)` in Enter-key handlers.
+
+Checks: `npx tsx scripts/japanese-mode-check.mts`
+
+`src/lib/ja/jmdict-data.ts` is derived from JMdict, the property of the Electronic Dictionary Research and Development Group, and is used in conformance with the [Group's licence](https://www.edrdg.org/edrdg/licence.html) (CC BY-SA 4.0).
+
 ## AnkiWeb sync
+
+Default save decks are `Lune · Appris` and `Lune · 日本語`. A collection that already has the older `Plume · Appris` deck keeps receiving French cards there.
 
 Uses the Anki sync protocol (not AnkiConnect):
 
@@ -67,7 +86,7 @@ Passwords are never logged; only an encrypted httpOnly host-key cookie is kept. 
 
 On Android Chrome (HTTPS or localhost):
 
-1. Open Plume
+1. Open Lune
 2. Menu → **Add to Home screen** / **Install app**
 3. Launch from the home-screen icon (standalone)
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { jsonWithOwner } from "@/lib/api-owner";
+import { jsonWithOwner, storageOwner } from "@/lib/api-owner";
 import {
   readJsonBodyCapped,
   requireConversationCaller,
@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   if (!gate.ok) return gate.response;
   const { owner, newRateCookie } = gate;
   try {
-    const decks = await listLearnerDecks(owner.ownerId);
+    const decks = await listLearnerDecks(storageOwner(owner, request));
     return jsonWithOwner(
       { decks, ownerLabel: owner.label },
       owner,
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
         newRateCookie,
       });
     }
-    const deck = await createLearnerDeck(owner.ownerId, parsed.data);
+    const deck = await createLearnerDeck(storageOwner(owner, request), parsed.data);
     return jsonWithOwner({ deck, ownerLabel: owner.label }, owner, {
       newRateCookie,
     });

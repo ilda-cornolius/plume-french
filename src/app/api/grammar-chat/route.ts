@@ -5,6 +5,8 @@ import {
   GRAMMAR_CHAT_SYSTEM,
   localGrammarReply,
 } from "@/lib/grammar-chat";
+import { langFromRequest } from "@/lib/language";
+import { JA_GRAMMAR_SYSTEM, localJaGrammarReply } from "@/lib/ja/grammar";
 import { chatCompletion, getProviderStatus } from "@/lib/llm";
 
 const noteSchema = z.object({
@@ -39,6 +41,7 @@ export async function POST(req: Request) {
       );
     }
 
+    const ja = langFromRequest(req, json) === "ja";
     const { notes, messages } = parsed.data;
     const original = parsed.data.original || "";
     const corrected = parsed.data.corrected || "";
@@ -49,7 +52,7 @@ export async function POST(req: Request) {
     if (gate.paid) {
       const llm = await chatCompletion(
         [
-          { role: "system", content: GRAMMAR_CHAT_SYSTEM },
+          { role: "system", content: ja ? JA_GRAMMAR_SYSTEM : GRAMMAR_CHAT_SYSTEM },
           {
             role: "user",
             content: [
@@ -83,7 +86,7 @@ export async function POST(req: Request) {
 
     const status = getProviderStatus();
     const res = NextResponse.json({
-      reply: localGrammarReply({
+      reply: (ja ? localJaGrammarReply : localGrammarReply)({
         notes,
         original,
         corrected,
@@ -91,7 +94,7 @@ export async function POST(req: Request) {
         followUp,
       }),
       provider: "local",
-      model: "plume-local-grammar",
+      model: ja ? "lune-local-ja-grammar" : "plume-local-grammar",
       configured: gate.paid && status.configured,
     });
     return attachRateCookie(res, gate.newRateCookie);

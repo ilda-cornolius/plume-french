@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
+import { langFromRequest, ownerForLang } from "@/lib/language";
 import { OWNER_COOKIE, type OwnerResolution } from "@/lib/owner";
 import { RATE_COOKIE, rateCookieOptions } from "@/lib/rate-limit";
+
+/** Storage owner for the language this request asked for. */
+export function storageOwner(owner: OwnerResolution, request: Request): string {
+  return ownerForLang(owner.ownerId, langFromRequest(request));
+}
 
 export function jsonWithOwner(
   body: unknown,

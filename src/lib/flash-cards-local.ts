@@ -1,3 +1,5 @@
+import { langKey, withLang, type Lang } from "@/lib/language";
+
 /** Device + owner flash-card storage for in-app study. */
 
 export type StudyCard = {
@@ -32,10 +34,10 @@ function cleanCard(raw: Partial<StudyCard> | null | undefined): StudyCard | null
   };
 }
 
-export function loadLocalFlashCards(): StudyCard[] {
+export function loadLocalFlashCards(lang: Lang): StudyCard[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(langKey(STORAGE_KEY, lang));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -55,12 +57,12 @@ export function loadLocalFlashCards(): StudyCard[] {
   }
 }
 
-export function saveLocalFlashCards(cards: StudyCard[]): void {
+export function saveLocalFlashCards(cards: StudyCard[], lang: Lang): void {
   if (typeof window === "undefined") return;
   try {
     const next = JSON.stringify(cards.slice(0, 400));
-    if (localStorage.getItem(STORAGE_KEY) === next) return;
-    localStorage.setItem(STORAGE_KEY, next);
+    if (localStorage.getItem(langKey(STORAGE_KEY, lang)) === next) return;
+    localStorage.setItem(langKey(STORAGE_KEY, lang), next);
     window.dispatchEvent(new Event(FLASH_CARDS_EVENT));
   } catch {
     // ignore quota / private mode
@@ -102,7 +104,8 @@ export function upsertLocalFlashCards(
     meaning: string;
     pronunciation?: string;
     source?: string;
-  }>
+  }>,
+  lang: Lang
 ): StudyCard[] {
   const incoming = inputs
     .map((c) =>
@@ -112,8 +115,8 @@ export function upsertLocalFlashCards(
       })
     )
     .filter((c): c is StudyCard => Boolean(c));
-  const next = mergeFlashCards(incoming, loadLocalFlashCards());
-  saveLocalFlashCards(next);
+  const next = mergeFlashCards(incoming, loadLocalFlashCards(lang));
+  saveLocalFlashCards(next, lang);
   return next;
 }
 
@@ -141,10 +144,11 @@ async function postCards(
     meaning: string;
     pronunciation?: string;
     source?: string;
-  }>
+  }>,
+  lang: Lang
 ): Promise<StudyCard[] | null> {
   try {
-    const res = await fetch("/api/flash-cards", {
+    const res = await fetch(withLang("/api/flash-cards", lang), {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
@@ -167,26 +171,27 @@ export async function rememberFlashCards(
     meaning: string;
     pronunciation?: string;
     source?: string;
-  }>
+  }>,
+  lang: Lang
 ): Promise<StudyCard[]> {
-  const local = upsertLocalFlashCards(inputs);
-  const remote = await postCards(inputs);
+  const local = upsertLocalFlashCards(inputs, lang);
+  const remote = await postCards(inputs, lang);
   if (remote) {
     const merged = mergeFlashCards(remote, local);
-    saveLocalFlashCards(merged);
+    saveLocalFlashCards(merged, lang);
     return merged;
   }
   return local;
 }
 
 /** Load study cards: device copy first, then merge owner storage. */
-export async function loadStudyCards(): Promise<{
+export async function loadStudyCards(lang: Lang): Promise<{
   cards: StudyCard[];
   ownerLabel: string | null;
 }> {
-  const local = loadLocalFlashCards();
+  const local = loadLocalFlashCards(lang);
   try {
-    const res = await fetch("/api/flash-cards", { credentials: "include" });
+    const res = await fetch(withLang("/api/flash-cards", lang), { credentials: "include" });
     if (!res.ok) {
       return { cards: local, ownerLabel: null };
     }
@@ -198,14 +203,14 @@ export async function loadStudyCards(): Promise<{
       .map(fromServer)
       .filter((c): c is StudyCard => Boolean(c));
     const merged = mergeFlashCards(remote, local);
-    saveLocalFlashCards(merged);
+    saveLocalFlashCards(merged, lang);
     const remoteKeys = new Set(remote.map((c) => frontKey(c.front)));
     const missing = merged.filter((c) => !remoteKeys.has(frontKey(c.front)));
     if (missing.length) {
-      const synced = await postCards(missing);
+      const synced = await postCards(missing, lang);
       if (synced) {
         const next = mergeFlashCards(synced, merged);
-        saveLocalFlashCards(next);
+        saveLocalFlashCards(next, lang);
         return { cards: next, ownerLabel: data.ownerLabel || null };
       }
     }

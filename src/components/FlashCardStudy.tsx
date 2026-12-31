@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from "@/components/LanguageProvider";
+import { langMeta } from "@/lib/language";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -9,32 +11,34 @@ import {
 } from "@/lib/flash-cards-local";
 
 export function FlashCardStudy() {
+  const lang = useLanguage();
+  const language = langMeta(lang).name;
   const [cards, setCards] = useState<StudyCard[]>([]);
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [ownerLabel, setOwnerLabel] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
-  const refresh = useCallback(async () => {
-    const loaded = await loadStudyCards();
-    setCards(loaded.cards);
-    setOwnerLabel(loaded.ownerLabel);
-    setIndex((i) => (loaded.cards.length ? Math.min(i, loaded.cards.length - 1) : 0));
-    setReady(true);
-  }, []);
-
   useEffect(() => {
-    void refresh();
-    const onChange = () => {
-      void refresh();
+    let version = 0;
+    const onChange = async () => {
+      const request = ++version;
+      const loaded = await loadStudyCards(lang);
+      if (request !== version) return;
+      setCards(loaded.cards);
+      setOwnerLabel(loaded.ownerLabel);
+      setIndex((i) => Math.min(i, Math.max(0, loaded.cards.length - 1)));
+      setReady(true);
     };
+    void onChange();
     window.addEventListener(FLASH_CARDS_EVENT, onChange);
     window.addEventListener("storage", onChange);
     return () => {
+      version++;
       window.removeEventListener(FLASH_CARDS_EVENT, onChange);
       window.removeEventListener("storage", onChange);
     };
-  }, [refresh]);
+  }, [lang]);
 
   const card = cards[index] || null;
 
@@ -72,7 +76,7 @@ export function FlashCardStudy() {
           Flash cards
         </h1>
         <p className="mt-2 text-base leading-relaxed text-mist sm:text-lg">
-          Review words you saved from Écrire, Parler, or Cahier. French on the front,
+          Review words you saved from writing, chat, or your notebook. {language} on the front,
           English on the back. Cards stay on this device
           {ownerLabel ? (
             <>
@@ -90,7 +94,7 @@ export function FlashCardStudy() {
         <div className="panel-interactive animate-rise-delay rounded-2xl p-5 sm:p-6">
           <p className="text-lg text-paper">No saved cards yet.</p>
           <p className="mt-2 text-base text-mist">
-            Tap a French word while writing or chatting, then save it. Come back
+            Tap a {language} word while writing or chatting, then save it. Come back
             here to flip and review.
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
@@ -128,13 +132,13 @@ export function FlashCardStudy() {
             aria-pressed={flipped}
             aria-label={
               flipped
-                ? `English: ${card.meaning}. Tap to show French.`
-                : `French: ${card.front}. Tap to show English.`
+                ? `English: ${card.meaning}. Tap to show ${language}.`
+                : `${language}: ${card.front}. Tap to show English.`
             }
             className="panel-interactive flex min-h-[16rem] w-full touch-manipulation flex-col items-center justify-center rounded-2xl px-4 py-8 text-center sm:min-h-[20rem] sm:px-8"
           >
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-mist/60">
-              {flipped ? "English" : "French"}
+              {flipped ? "English" : language}
             </p>
             <p className="brand-display mt-3 max-w-full break-words text-3xl font-extrabold text-citrus sm:text-5xl">
               {flipped ? card.meaning : card.front}
